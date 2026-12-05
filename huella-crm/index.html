@@ -79,6 +79,7 @@ dialog{border:0;border-radius:14px;padding:0;max-width:640px;width:calc(100% - 2
     <a class="nav" href="#/cotizaciones" data-n="cotizaciones">Cotizaciones</a>
     <a class="nav" href="#/productos" data-n="productos">Productos y márgenes</a>
     <a class="nav" href="#/conciliacion" data-n="conciliacion">Conciliación</a>
+    <a class="nav" href="#/asistente" data-n="asistente">Asistente IA</a>
     <a class="nav" href="#/config" data-n="config">Configuración</a>
     <div class="foot" id="backupnote"></div>
   </aside>
@@ -460,16 +461,138 @@ function importCSV(txt){
   d.showModal();
 }
 
+/* =====================  asistente IA (chat)  ===================== */
+const imp=()=>Object.assign({iva:0,iibb:0,comision:0},S.config.imp||{});
+const roundUp50=n=>Math.ceil(n/50)*50;
+const r2=n=>Math.round(n*100)/100;
+function calcular(a){
+  const cant=Math.max(1,+a.cantidad||1),cu=+a.costo_unitario,env=+a.envio_total||0;
+  if(!(cu>=0))return{error:'Falta costo_unitario'};
+  const d=imp(),iva=a.iva_pct??d.iva,iibb=a.iibb_pct??d.iibb,com=a.comision_pct??d.comision,t=(iibb+com)/100;
+  const costo=cu*cant+env;let precioU=+a.precio_unitario,modo='precio dado';
+  if(!(precioU>0)){
+    if(a.margen_objetivo_pct!=null){const den=1-t-a.margen_objetivo_pct/100;if(den<=0)return{error:'Margen objetivo imposible con esos impuestos/comisión'};precioU=costo/den/cant;modo='margen objetivo '+a.margen_objetivo_pct+'% neto sobre venta'}
+    else{const k=a.markup_pct??S.config.markup;precioU=costo*(1+k/100)/cant;modo='markup '+k+'% sobre costo'}
+    precioU=roundUp50(precioU);
+  }
+  const venta=precioU*cant,impIIBB=venta*iibb/100,impCom=venta*com/100,neto=venta-impIIBB-impCom-costo;
+  return{modo,cantidad:cant,costo_unitario:cu,envio_total:env,costo_total:r2(costo),precio_unitario:precioU,venta_total:r2(venta),
+    iibb_pct:iibb,iibb_monto:r2(impIIBB),comision_pct:com,comision_monto:r2(impCom),
+    margen_neto_pesos:r2(neto),margen_neto_pct_sobre_venta:r2(venta?neto/venta*100:0),markup_real_pct_sobre_costo:r2(costo?neto/costo*100:0),
+    iva_pct:iva,iva_monto:r2(venta*iva/100),total_con_iva:r2(venta*(1+iva/100)),
+    nota:'Impuestos y comisión calculados sobre el precio de venta; el IVA no cuenta como costo.'};
+}
+const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
+const findCli=t=>{const n=norm(t);return S.clientes.filter(c=>norm(c.nombre).includes(n)||norm(c.empresa).includes(n))};
+const findProd=t=>{const n=norm(t);return S.productos.find(p=>norm(p.nombre)===n)||S.productos.find(p=>norm(p.nombre).includes(n))};
+const TOOLS_IMPL={
+  calcular,
+  listar_productos(a){const n=norm(a.busqueda);return S.productos.filter(p=>!n||norm(p.nombre).includes(n)||norm(p.categoria).includes(n)).map(p=>({nombre:p.nombre,categoria:p.categoria,proveedor:p.proveedor,costo:p.costo,markup_pct:p.markup??S.config.markup,precio_sugerido:sugerido(p),nota:p.nota}))},
+  guardar_producto(a){
+    if(!a.nombre||!(+a.costo>=0))return{error:'Falta nombre o costo'};
+    let p=S.productos.find(x=>norm(x.nombre)===norm(a.nombre));const nuevo=!p;
+    if(!p){p={id:uid(),nombre:a.nombre,categoria:a.categoria||'',proveedor:a.proveedor||'',costo:+a.costo,markup:S.config.markup,nota:a.nota||''};S.productos.push(p)}
+    else{p.costo=+a.costo;if(a.categoria)p.categoria=a.categoria;if(a.proveedor)p.proveedor=a.proveedor;if(a.nota)p.nota=a.nota}
+    save();return{ok:true,accion:nuevo?'creado':'costo actualizado',nombre:p.nombre,costo:p.costo,precio_sugerido:sugerido(p)}},
+  buscar_clientes(a){return findCli(a.texto).slice(0,10).map(c=>({nombre:c.nombre,empresa:c.empresa,tel:c.tel,email:c.email,estado:c.estado,notas:c.notas}))},
+  crear_cliente(a){
+    if(!a.nombre)return{error:'Falta nombre'};const ex=findCli(a.nombre).find(c=>norm(c.nombre)===norm(a.nombre));if(ex)return{ok:true,accion:'ya existía',nombre:ex.nombre};
+    const c={id:uid(),nombre:a.nombre,empresa:a.empresa||'',cuit:'',tel:a.tel||'',email:a.email||'',estado:'lead',origen:'asistente',proximoContacto:'',notas:a.notas||'',historial:[{f:today(),t:'Cliente creado desde el asistente.'}],creado:today()};
+    S.clientes.push(c);save();return{ok:true,accion:'creado',nombre:c.nombre}},
+  listar_cotizaciones(a){
+    const n=norm(a.cliente);return S.cotizaciones.filter(q=>(!a.estado||q.estado===a.estado)&&(!n||norm(cli(q.clienteId)?.nombre).includes(n))).slice(-20).map(q=>{const t=qTot(q);return{numero:q.numero,fecha:q.fecha,cliente:cli(q.clienteId)?.nombre||'',estado:q.estado,modo:q.modo,items:q.items.length,venta:t.sel?Math.round(t.venta):null,margen_bruto_pct_antes_de_impuestos:t.sel?r2(t.mpct):null}})},
+  crear_cotizacion(a){
+    if(!a.cliente)return{error:'Falta cliente'};if(!Array.isArray(a.items)||!a.items.length)return{error:'Faltan ítems'};
+    let c=findCli(a.cliente).find(x=>norm(x.nombre)===norm(a.cliente))||findCli(a.cliente)[0];
+    if(!c){const r=TOOLS_IMPL.crear_cliente({nombre:a.cliente});c=S.clientes.find(x=>x.nombre===a.cliente)}
+    const items=[];
+    for(const it of a.items){
+      const p=it.producto?findProd(it.producto):null;const costo=it.costo_unitario??p?.costo;
+      if(!(costo>=0))return{error:`No tengo costo para "${it.producto||it.desc}". Pasame el costo unitario o guardalo como producto.`};
+      if(!(+it.precio_unitario>0))return{error:`Falta precio_unitario para "${it.producto||it.desc}". Usá la herramienta calcular para sugerirlo.`};
+      items.push({productoId:p?.id||'',nombre:it.producto||p?.nombre||it.desc||'Ítem',desc:it.desc||'',cant:+it.cantidad||1,costo:+costo,precio:+it.precio_unitario,elegido:false})}
+    const modo=a.modo==='alternativas'?'alternativas':'suma';
+    const q=Object.assign(newQuote(c.id),{modo,mostrarTotal:a.mostrar_total??(modo==='suma'),envioIncluido:a.envio_incluido??true,envioCosto:+a.envio_costo||0,notas:a.notas||'',items});
+    delete q._new;q.numero=S.config.proxNumero++;S.cotizaciones.push(q);save();
+    const t=qTot(q);return{ok:true,numero:q.numero,estado:'borrador',cliente:c.nombre,modo,venta_total:modo==='suma'?Math.round(t.venta):'según opción elegida',margen_bruto_pct_antes_de_impuestos:modo==='suma'?r2(t.mpct):null,enlace:'#/cotizaciones/'+q.id}},
+  configurar_impuestos(a){const d=imp();if(a.iva_pct!=null)d.iva=+a.iva_pct;if(a.iibb_pct!=null)d.iibb=+a.iibb_pct;if(a.comision_pct!=null)d.comision=+a.comision_pct;S.config.imp=d;save();return{ok:true,...d}}
+};
+const N=(d,extra)=>Object.assign({type:'NUMBER',description:d},extra||{});
+const STR=d=>({type:'STRING',description:d});
+const TOOLS_DECL=[
+ {name:'calcular',description:'Calcula precios, impuestos y márgenes con aritmética exacta. Si das precio_unitario calcula el margen; si no, sugiere el precio (por margen_objetivo_pct neto sobre venta, o por markup_pct sobre costo). USALA SIEMPRE para cualquier cuenta.',parameters:{type:'OBJECT',properties:{costo_unitario:N('Costo por unidad en ARS'),cantidad:N('Unidades (default 1)'),envio_total:N('Costo total de envío que absorbe Huella, ARS'),precio_unitario:N('Precio de venta por unidad, si ya está definido'),margen_objetivo_pct:N('Margen neto deseado, % sobre la venta, después de impuestos y comisión'),markup_pct:N('Markup deseado % sobre costo'),iva_pct:N('Override de IVA %'),iibb_pct:N('Override de Ingresos Brutos %'),comision_pct:N('Override de comisión de cobro %')},required:['costo_unitario']}},
+ {name:'listar_productos',description:'Lista productos guardados con costo y precio sugerido.',parameters:{type:'OBJECT',properties:{busqueda:STR('Texto a buscar (opcional)')}}},
+ {name:'guardar_producto',description:'Crea un producto o actualiza el costo de uno existente (por nombre).',parameters:{type:'OBJECT',properties:{nombre:STR('Nombre del producto'),costo:N('Costo unitario ARS'),categoria:STR(''),proveedor:STR(''),nota:STR('')},required:['nombre','costo']}},
+ {name:'buscar_clientes',description:'Busca clientes por nombre o empresa.',parameters:{type:'OBJECT',properties:{texto:STR('Nombre o empresa')},required:['texto']}},
+ {name:'crear_cliente',description:'Crea un cliente nuevo.',parameters:{type:'OBJECT',properties:{nombre:STR(''),empresa:STR(''),tel:STR(''),email:STR(''),notas:STR('')},required:['nombre']}},
+ {name:'listar_cotizaciones',description:'Lista cotizaciones (últimas 20) con estado, venta y margen.',parameters:{type:'OBJECT',properties:{estado:STR('borrador|enviada|aceptada|rechazada'),cliente:STR('Filtrar por cliente')}}},
+ {name:'crear_cotizacion',description:'Crea una cotización en BORRADOR en el CRM. Requiere precio_unitario por ítem (calculalo antes con la herramienta calcular). modo "alternativas" = el cliente elige una opción (no suma); "suma" = suma todo.',parameters:{type:'OBJECT',properties:{cliente:STR('Nombre del cliente (se crea si no existe)'),modo:STR('suma | alternativas'),envio_incluido:{type:'BOOLEAN'},envio_costo:N('Costo de envío ARS que absorbe Huella'),mostrar_total:{type:'BOOLEAN'},notas:STR(''),items:{type:'ARRAY',items:{type:'OBJECT',properties:{producto:STR('Nombre del producto'),desc:STR('Descripción visible'),cantidad:N(''),costo_unitario:N('Si no es un producto guardado'),precio_unitario:N('Precio de venta por unidad')},required:['cantidad','precio_unitario']}}},required:['cliente','items']}},
+ {name:'configurar_impuestos',description:'Guarda los porcentajes por defecto de IVA, Ingresos Brutos y comisión de cobro.',parameters:{type:'OBJECT',properties:{iva_pct:N(''),iibb_pct:N(''),comision_pct:N('')}}}
+];
+const sysPrompt=()=>`Sos el asistente de Huella Merch (merchandising y regalos empresariales, Mendoza, Argentina), integrado en su CRM. Hablás en español rioplatense, breve y directo, sin sermones.
+Reglas: (1) Nunca hagas cuentas de cabeza: usá la herramienta "calcular" para precios, márgenes e impuestos. (2) No inventes costos ni precios de proveedores: si falta un dato, pedilo. (3) Montos en pesos argentinos. (4) Antes de crear una cotización, confirmá cliente, cantidades y precios si algo no quedó claro; después de crearla, decí el número y que quedó en borrador. (5) Si el usuario te pasa una lista de precios (texto o imagen), ofrecé guardarla como productos y hacelo cuando lo pida. (6) El titular es monotributista: por defecto no discrimina IVA; los porcentajes vigentes están en la configuración de impuestos y podés cambiarlos con la herramienta si el usuario lo pide. No afirmes alícuotas de Ingresos Brutos ni de ARCA: usá las configuradas o preguntá.
+Margen: "margen neto % sobre venta" es lo que queda después de costo, impuestos y comisión; "markup" es sobre costo.
+Hoy es ${fmtD(today())}. Impuestos configurados: ${JSON.stringify(imp())}. Markup por defecto: ${S.config.markup}%. Productos cargados: ${S.productos.length}. Próximo N° de cotización: ${S.config.proxNumero}.`;
+const CHAT={contents:[],ui:[],busy:false,img:null};
+const fmtMsg=t=>esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(#\/cotizaciones\/[a-z0-9]+)/g,'<a href="$1" style="color:var(--cobre);font-weight:700">abrir cotización</a>').replace(/\n/g,'<br>');
+function chatPaint(){
+  const el=$('#chatlog');if(!el)return;
+  el.innerHTML=CHAT.ui.map(m=>`<div style="display:flex;justify-content:${m.r==='u'?'flex-end':'flex-start'};margin:8px 0"><div style="max-width:88%;padding:10px 14px;border-radius:14px;line-height:1.45;${m.r==='u'?'background:var(--verde);color:#fff':m.r==='t'?'background:transparent;color:#888;font-size:12px;padding:0 4px':'background:#fff;border:1px solid var(--line)'}">${m.img?'<div style="font-size:12px;opacity:.8">📎 imagen adjunta</div>':''}${fmtMsg(m.t)}</div></div>`).join('')+(CHAT.busy?'<div style="color:#888;font-size:13px;padding:4px">Pensando…</div>':'');
+  el.scrollTop=el.scrollHeight;window.scrollTo(0,document.body.scrollHeight);
+}
+async function chatCall(){
+  const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json','x-clave':localStorage.getItem('huella_clave')||''},body:JSON.stringify({contents:CHAT.contents,system:sysPrompt(),tools:TOOLS_DECL})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw Object.assign(new Error(j.error||'error'),{status:r.status,detail:j.detail});
+  return j;
+}
+const CHAT_ERR={sin_gemini:'Falta conectar Gemini: agregá la variable GEMINI_API_KEY en Vercel y redeployá.',cuota:'Se acabó la cuota gratuita de Gemini por ahora. Probá en un minuto (o mañana si es la cuota diaria).',clave:'La sesión venció: recargá la página e ingresá la clave.',gemini_key:'La clave de Gemini no es válida. Revisá GEMINI_API_KEY en Vercel.',sin_base:'El asistente necesita la base en la nube conectada.'};
+async function chatSend(text){
+  if(CHAT.busy||(!text&&!CHAT.img))return;
+  const parts=[];if(CHAT.img)parts.push({inlineData:{mimeType:CHAT.img.type,data:CHAT.img.data}});parts.push({text:text||'Mirá esta imagen y extraé los precios.'});
+  CHAT.contents.push({role:'user',parts});CHAT.ui.push({r:'u',t:text||'(imagen)',img:!!CHAT.img});CHAT.img=null;CHAT.busy=true;chatPaint();
+  try{
+    for(let i=0;i<8;i++){
+      const j=await chatCall();const c=j.content;
+      if(!c||!c.parts){CHAT.ui.push({r:'a',t:'(sin respuesta, probá reformular)'});break}
+      CHAT.contents.push(c);
+      const calls=c.parts.filter(p=>p.functionCall);
+      const txt=c.parts.filter(p=>p.text&&!p.thought).map(p=>p.text).join('');
+      if(txt)CHAT.ui.push({r:'a',t:txt});
+      if(!calls.length)break;
+      const resp=[];
+      for(const p of calls){let out;try{out=TOOLS_IMPL[p.functionCall.name]?TOOLS_IMPL[p.functionCall.name](p.functionCall.args||{}):{error:'herramienta desconocida'}}catch(e){out={error:String(e.message||e)}}
+        if(['crear_cotizacion','guardar_producto','crear_cliente'].includes(p.functionCall.name)&&out.ok)CHAT.ui.push({r:'t',t:'✔ '+({crear_cotizacion:'Cotización N° '+out.numero+' creada (borrador)',guardar_producto:'Producto '+out.accion+': '+out.nombre,crear_cliente:'Cliente '+out.accion+': '+out.nombre})[p.functionCall.name]+(out.enlace?' '+out.enlace:'')});
+        resp.push({functionResponse:{name:p.functionCall.name,response:{result:out}}})}
+      CHAT.contents.push({role:'user',parts:resp});chatPaint();
+    }
+  }catch(e){CHAT.ui.push({r:'a',t:'⚠ '+(CHAT_ERR[e.message]||('No pude responder'+(e.detail?': '+e.detail:'')+'.'))});CHAT.contents.pop()}
+  CHAT.busy=false;chatPaint();
+}
+V.asistente=()=>{const d=imp();return `<div class="hd"><div><h1>Asistente</h1><div class="sub">Pasale precios, pedile márgenes, impuestos y cotizaciones. Hace las cuentas con fórmulas exactas.</div></div><button class="btn" data-act="chatclear" style="background:#888">Limpiar chat</button></div>
+ <div class="card" style="margin-bottom:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:end"><b style="align-self:center">Impuestos por defecto</b>
+  <label class="f" style="margin:0"><span>IVA %</span><input type="number" step="0.1" id="imp_iva" data-act="setimp" value="${d.iva}" style="width:90px"></label>
+  <label class="f" style="margin:0"><span>Ingresos Brutos %</span><input type="number" step="0.1" id="imp_iibb" data-act="setimp" value="${d.iibb}" style="width:110px"></label>
+  <label class="f" style="margin:0"><span>Comisión de cobro %</span><input type="number" step="0.1" id="imp_com" data-act="setimp" value="${d.comision}" style="width:130px"></label>
+  <span class="mut" style="font-size:12px;max-width:300px">Monotributo: IVA 0. Cargá acá lo que te corresponde; el asistente lo usa en todos los cálculos.</span></div>
+ <div class="card" style="padding:0"><div id="chatlog" style="height:52vh;min-height:300px;overflow:auto;padding:14px 16px">${CHAT.ui.length?'':'<div class="mut" style="padding:10px">Probá: <i>"La botella negra me sale $11.000, quiero 40% de margen neto sobre 70 unidades con envío incluido de $60.000"</i> · <i>"Armame una cotización para MDA con esas 70 botellas"</i> · <i>"¿Cuánto me queda si vendo a $24.000 y MP me cobra 6%?"</i></div>'}</div>
+ <form id="chatf" style="display:flex;gap:8px;padding:10px;border-top:1px solid var(--line);align-items:center"><label title="Adjuntar imagen (lista de precios, captura)" style="cursor:pointer;font-size:20px">📎<input type="file" id="chatimg" accept="image/*" hidden></label><input id="chatin" autocomplete="off" placeholder="Escribí tu consulta…" style="flex:1;padding:11px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:16px"><button class="btn cobre">Enviar</button></form></div>`};
+A.setimp=()=>{S.config.imp={iva:+$('#imp_iva').value||0,iibb:+$('#imp_iibb').value||0,comision:+$('#imp_com').value||0};save();toast('Impuestos guardados')};
+A.chatclear=()=>{CHAT.contents=[];CHAT.ui=[];CHAT.img=null;render()};
+document.addEventListener('submit',e=>{if(e.target.id!=='chatf')return;e.preventDefault();const i=$('#chatin');const t=i.value.trim();i.value='';chatSend(t)});
+document.addEventListener('change',e=>{if(e.target.id!=='chatimg'||!e.target.files[0])return;const f=e.target.files[0];if(f.size>3e6){toast('La imagen supera 3 MB');e.target.value='';return}const r=new FileReader();r.onload=()=>{CHAT.img={type:f.type,data:String(r.result).split(',')[1]};toast('Imagen adjunta: '+f.name)};r.readAsDataURL(f)});
+
 /* =====================  enrutador y eventos  ===================== */
 function render(){
   const raw=location.hash.replace(/^#\/?/,'')||'dashboard';
   const [path,query]=raw.split('?');const [sec,arg]=path.split('/');
-  const nav=['dashboard','clientes','cotizaciones','productos','conciliacion','config'].includes(sec)?sec:'dashboard';
+  const nav=['dashboard','clientes','cotizaciones','productos','conciliacion','asistente','config'].includes(sec)?sec:'dashboard';
   $$('.side a.nav').forEach(a=>a.classList.toggle('on',a.dataset.n===nav));
   const m=$('#main');
   if(sec==='clientes'&&arg)m.innerHTML=V.cliente(arg);
   else if(sec==='cotizaciones'&&arg)m.innerHTML=V.cotizacion(arg,query);
   else m.innerHTML=(V[nav]||V.dashboard)();
+  if(nav==='asistente')chatPaint();
   if(!(sec==='cotizaciones'&&arg))draft=null;else{updTot()}
   const bn=$('#backupnote');const days=S.lastBackup?Math.round((new Date(today())-new Date(S.lastBackup))/864e5):null;
   bn.innerHTML=(days===null||days>7)?`<a href="#/config" style="color:#f0c27b">⚠ Hacé un respaldo</a>`:'Datos guardados en este navegador';
