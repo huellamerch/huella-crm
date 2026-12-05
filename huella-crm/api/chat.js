@@ -35,19 +35,26 @@ module.exports = async (req, res) => {
       tools: tools && tools.length ? [{ functionDeclarations: tools }] : undefined,
       generationConfig: { temperature: 0.3 }
     };
-    const models = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'];
-    let last = null;
+    const models = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+    let busy = false, quota = false, detail = '';
     for (const m of models) {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GKEY }, body: JSON.stringify(payload)
-      });
-      if (r.status === 404) { last = { status: 404 }; continue; }
-      const j = await r.json().catch(() => ({}));
-      if (r.status === 429) return res.status(429).json({ error: 'cuota' });
+      let r, j = {};
+      try {
+        r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GKEY }, body: JSON.stringify(payload), signal: AbortSignal.timeout(8000)
+        });
+        j = await r.json().catch(() => ({}));
+      } catch (e) { busy = true; continue; }
+      if (r.ok) return res.status(200).json({ content: j.candidates && j.candidates[0] && j.candidates[0].content || null, finish: j.candidates && j.candidates[0] && j.candidates[0].finishReason || null, model: m });
       if (r.status === 400 && /API key/i.test(JSON.stringify(j))) return res.status(502).json({ error: 'gemini_key' });
-      if (!r.ok) return res.status(502).json({ error: 'gemini', detail: (j.error && j.error.message || '').slice(0, 200) });
-      return res.status(200).json({ content: j.candidates && j.candidates[0] && j.candidates[0].content || null, finish: j.candidates && j.candidates[0] && j.candidates[0].finishReason || null, model: m });
+      if (r.status === 429) { quota = true; continue; }
+      if (r.status === 503 || r.status === 500 || r.status === 504) { busy = true; continue; }
+      if (r.status === 404) continue;
+      detail = (j.error && j.error.message || '').slice(0, 200);
     }
+    if (busy) return res.status(503).json({ error: 'saturado' });
+    if (quota) return res.status(429).json({ error: 'cuota' });
+    if (detail) return res.status(502).json({ error: 'gemini', detail });
     return res.status(502).json({ error: 'modelo', detail: 'ningún modelo disponible' });
   } catch (e) {
     return res.status(500).json({ error: 'servidor' });
