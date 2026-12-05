@@ -1,10 +1,30 @@
 {
-  "cleanUrls": true,
-  "headers": [
-    { "source": "/(.*)", "headers": [
-      { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
-      { "key": "X-Content-Type-Options", "value": "nosniff" },
-      { "key": "Referrer-Policy", "value": "no-referrer" }
-    ] }
-  ]
+ "cleanUrls": true,
+ "headers": [
+  {
+   "source": "/(.*)",
+   "headers": [
+    {
+     "key": "X-Robots-Tag",
+     "value": "noindex, nofollow"
+    },
+    {
+     "key": "X-Content-Type-Options",
+     "value": "nosniff"
+    },
+    {
+     "key": "Referrer-Policy",
+     "value": "no-referrer"
+    }
+   ]
+  }
+ ],
+ "functions": {
+  "api/chat.js": {
+   "maxDuration": 30
+  },
+  "api/data.js": {
+   "maxDuration": 10
+  }
+ }
 }
