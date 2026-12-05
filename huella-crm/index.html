@@ -598,10 +598,14 @@ function chatPaint(){
   el.scrollTop=el.scrollHeight;window.scrollTo(0,document.body.scrollHeight);
 }
 async function chatCall(){
-  const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json','x-clave':localStorage.getItem('huella_clave')||''},body:JSON.stringify({contents:CHAT.contents,system:sysPrompt(),tools:TOOLS_DECL})});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw Object.assign(new Error(j.error||'error'),{status:r.status,detail:j.detail});
-  return j;
+  const body=JSON.stringify({contents:CHAT.contents,system:sysPrompt(),tools:TOOLS_DECL});
+  for(let i=0;;i++){
+    const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json','x-clave':localStorage.getItem('huella_clave')||''},body});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok)return j;
+    if((j.error==='saturado'||j.error==='cuota')&&i<2){await new Promise(z=>setTimeout(z,2000));continue}
+    throw Object.assign(new Error(j.error||'error'),{status:r.status,detail:j.detail});
+  }
 }
 const CHAT_ERR={sin_gemini:'Falta conectar Gemini: agregá la variable GEMINI_API_KEY en Vercel y redeployá.',saturado:'Gemini está saturado en este momento (pasa seguido en el plan gratis). Probá de nuevo en unos segundos.',cuota:'Se acabó la cuota gratuita de Gemini por ahora. Probá en un minuto (o mañana si es la cuota diaria).',clave:'La sesión venció: recargá la página e ingresá la clave.',gemini_key:'La clave de Gemini no es válida. Revisá GEMINI_API_KEY en Vercel.',sin_base:'El asistente necesita la base en la nube conectada.'};
 async function chatSend(text){
