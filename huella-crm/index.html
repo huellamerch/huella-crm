@@ -121,7 +121,8 @@ function seed(){
 }
 function load(){try{const j=JSON.parse(localStorage.getItem(LS));if(j&&j.v===1)return j}catch(e){}return seed()}
 let S=load();
-function save(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){alert('No se pudo guardar en este navegador: '+e.message)}}
+var SYNC=null;
+function save(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){alert('No se pudo guardar en este navegador: '+e.message)}if(SYNC)SYNC.mark()}
 save();
 
 /* =====================  cálculos  ===================== */
@@ -518,6 +519,53 @@ document.addEventListener('submit',e=>{
   if(e.target.id==='cfgf'){e.preventDefault();const f=new FormData(e.target);['nombre','cuit','domicilio','wa','ig','mail'].forEach(k=>S.config.empresa[k]=f.get(k));S.config.proxNumero=parseInt(f.get('proxNumero'))||S.config.proxNumero;S.config.validezDias=parseInt(f.get('validezDias'))||10;S.config.markup=parseFloat(f.get('markup'))||100;S.config.condiciones=f.get('condiciones');save();toast('Configuración guardada')}
 });
 render();
+
+/* =====================  sincronización en la nube  ===================== */
+SYNC=(()=>{
+  const KS='huella_sync_v1',KC='huella_clave';
+  let st={rev:0,dirty:false};try{st=Object.assign(st,JSON.parse(localStorage.getItem(KS))||{})}catch(e){}
+  let on=false,timer=null,busy=false,pill;
+  const persist=()=>{try{localStorage.setItem(KS,JSON.stringify(st))}catch(e){}};
+  const show=(t,c)=>{if(!pill){pill=document.createElement('div');pill.style.cssText='position:fixed;left:10px;bottom:10px;z-index:50;font:600 11px system-ui;padding:5px 10px;border-radius:99px;background:#fff;border:1px solid #d8d4c8;color:#1F231F;box-shadow:0 1px 4px #0002';document.body.appendChild(pill)}pill.textContent=t;pill.style.color=c||'#1F231F'};
+  const api=async(method,body)=>{const r=await fetch('/api/data',{method,headers:{'Content-Type':'application/json','x-clave':localStorage.getItem(KC)||''},body:body?JSON.stringify(body):undefined});let j={};try{j=await r.json()}catch(e){}return{status:r.status,j}};
+  function ask(setup){return new Promise(res=>{
+    const d=document.createElement('dialog');d.style.cssText='border:0;border-radius:14px;padding:24px;max-width:340px;width:90%';
+    d.innerHTML=`<form method="dialog" style="display:grid;gap:10px"><h3 style="margin:0">${setup?'Elegí una clave para tu CRM':'Ingresá la clave'}</h3><div style="font-size:13px;color:#666">${setup?'Mínimo 6 caracteres. Con esta clave entrás desde la compu y el celu.':'Es la clave de tu CRM Huella.'}</div><input type="password" id="clv" autocomplete="${setup?'new-password':'current-password'}" style="padding:10px;border:1px solid #ccc;border-radius:8px;font-size:16px"><div id="cer" style="color:#b25c3a;font-size:13px;min-height:16px"></div><button class="btn" style="padding:10px;border-radius:8px;border:0;background:#3F4A34;color:#fff;font-weight:700">Entrar</button></form>`;
+    document.body.appendChild(d);d.showModal();d.addEventListener('cancel',e=>e.preventDefault());
+    d.querySelector('form').onsubmit=async e=>{e.preventDefault();const v=d.querySelector('#clv').value;
+      if(setup){const r=await fetch('/api/data',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({setup:true,clave:v})});const j=await r.json().catch(()=>({}));if(!r.ok){d.querySelector('#cer').textContent=j.error==='clave_corta'?'Mínimo 6 caracteres':'No se pudo guardar la clave';return}}
+      localStorage.setItem(KC,v);const r=await api('GET');if(r.status===401){d.querySelector('#cer').textContent='Clave incorrecta';return}d.close();d.remove();res(r)}})}
+  async function push(force){
+    if(busy)return;busy=true;show('☁ Guardando…');
+    try{const r=await api('PUT',{data:S,baseRev:st.rev,force:!!force});
+      if(r.status===200){st.rev=r.j.rev;st.dirty=false;persist();show('☁ Sincronizado')}
+      else if(r.status===409){if(confirm('Hay cambios hechos desde otro dispositivo.\n\nAceptar = quedarme con los de ESTE dispositivo (pisa los otros).\nCancelar = traer los de la nube.')){busy=false;return push(true)}else{const g=await api('GET');if(g.j.data){S=g.j.data;st.rev=g.j.rev;st.dirty=false;persist();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}render();show('☁ Sincronizado')}}}
+      else if(r.status===401){localStorage.removeItem(KC);show('☁ Falta la clave','#b25c3a')}
+      else show('⚠ Sin sincronizar','#b25c3a')
+    }catch(e){show('⚠ Sin conexión','#b25c3a')}busy=false}
+  async function pull(){
+    if(!on||busy)return;
+    try{const r=await api('GET');if(r.status!==200)return;
+      if(r.j.data&&r.j.rev!==st.rev&&!st.dirty){S=r.j.data;st.rev=r.j.rev;persist();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}render();show('☁ Sincronizado')}}catch(e){}}
+  return{
+    mark(){if(!on)return;st.dirty=true;persist();show('☁ Guardando…');clearTimeout(timer);timer=setTimeout(()=>push(false),700)},
+    async init(){
+      try{
+        let r=await api('GET');
+        if(r.status===503||r.status===404){show('Solo este dispositivo','#888');return}   // sin base de datos
+        if(r.j.setup)r=await ask(true);else if(r.status===401)r=await ask(false);
+        if(r.status!==200)return;
+        on=true;
+        if(!r.j.data){st.rev=0;await push(true)}                                         // primera vez: sube lo local
+        else if(r.j.rev!==st.rev){
+          if(st.dirty&&!confirm('Este dispositivo tiene cambios sin subir y la nube tiene otros.\n\nAceptar = usar los de la NUBE.\nCancelar = subir los de ESTE dispositivo.')){st.rev=r.j.rev;await push(true)}
+          else{S=r.j.data;st.rev=r.j.rev;st.dirty=false;persist();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}render();show('☁ Sincronizado')}}
+        else{if(st.dirty)await push(false);else show('☁ Sincronizado')}
+        document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
+        setInterval(pull,30000);
+      }catch(e){show('Solo este dispositivo','#888')}}}
+})();
+SYNC.init();
 </script>
 </body>
 </html>
