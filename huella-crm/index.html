@@ -619,19 +619,44 @@ function agCardQ(q){
   const L=AG().filter(a=>a.cotizacionId===q.id).sort((a,b)=>a.fecha.localeCompare(b.fecha));
   return `<div class="card"><h3>Próximos cobros</h3>${L.length?`<table>${L.map(a=>`<tr class="${a.hecho?'mut':''}"><td>${fmtD(a.fecha)}${!a.hecho&&a.fecha<today()?' <span class="badge b-vencida">Vencido</span>':''}</td><td class="r">${money(a.monto)}</td><td class="r">${a.hecho?'✔':`<button class="btn sm ghost" data-act="editag" data-id="${a.id}">Editar</button>`}</td></tr>`).join('')}</table>`:'<div class="mut" style="margin-bottom:8px">Sin fecha de cobro programada.</div>'}<button class="btn sm" style="margin-top:8px" data-act="progcobro" data-id="${q.id}">+ Programar cobro</button></div>`;
 }
+
+function pendProv(q,prov){ // lo que falta pagar de esa cotización (a ese proveedor si se puede identificar)
+  const r2=n=>Math.round(n*100)/100,pk=provKey(prov);
+  const its=qItems(q).filter(i=>{const pr=S.productos.find(x=>x.id===i.productoId);return pk&&pr&&provKey(pr.proveedor)===pk});
+  const pagos=S.movimientos.filter(m=>m.cotizacionId===q.id&&m.tipo==='egreso');
+  if(its.length){const c=its.reduce((a,i)=>a+i.cant*i.costo,0),pg=pagos.filter(m=>provKey(m.proveedor)===pk).reduce((a,m)=>a+m.monto,0);return{total:r2(c),pagado:r2(pg),falta:Math.max(0,r2(c-pg)),porProv:true}}
+  const c=qTot(q).costo,pg=pagos.reduce((a,m)=>a+m.monto,0);return{total:r2(c),pagado:r2(pg),falta:Math.max(0,r2(c-pg)),porProv:false}
+}
+function pagoProvSetup(d){
+  const g=k=>d.querySelector(`[name="${k}"]`),row=k=>d.querySelector(`[data-fk="${k}"]`),r2=n=>Math.round(n*100)/100;
+  const grid=d.querySelector('.fgrid');const sum=document.createElement('div');sum.style.cssText='background:#f5f1e6;border-radius:8px;padding:8px 10px;font-size:13px;grid-column:1/-1';grid.insertBefore(sum,row('transf_monto'));
+  const qq=()=>S.cotizaciones.find(x=>x.id===g('cotizacionId').value),prov=()=>(g('proveedor_nuevo').value||g('proveedor').value),par=()=>g('pagoTipo').value==='parcial';
+  const n=k=>+g(k).value||0;
+  const vis=()=>{const on=!!qq();row('pagoTipo').style.display=on?'':'none'};
+  const split=()=>{ // pago total: la transferencia es el resto de lo que se puso en eCheq/efectivo
+    const q=qq();if(!q||par())return;const p=pendProv(q,prov());g('transf_monto').value=Math.max(0,r2(p.falta-n('echeq_monto')-n('efectivo_monto')))||''};
+  const calc=()=>{const q=qq();if(!q){sum.style.display='none';return}sum.style.display='';const p=pendProv(q,prov()),tot=n('transf_monto')+n('echeq_monto')+n('efectivo_monto'),rest=r2(p.falta-tot);
+    sum.innerHTML=`<b>Cotización N° ${q.numero}</b> · costo ${p.porProv?'de este proveedor ':''}${money(p.total)} · ya pagado ${money(p.pagado)} · falta ${money(p.falta)}<br>Este pago: <b>${money(tot)}</b> · ${rest>0.5?`quedaría pendiente <b>${money(rest)}</b>`:rest<-0.5?`<span style="color:#9b2f27">te pasás por ${money(-rest)}</span>`:'<b style="color:#2e6b3a">✔ queda totalmente pagado</b>'}`};
+  const reload=clr=>{vis();if(qq()){if(par()){if(clr){['transf_monto','echeq_monto','efectivo_monto'].forEach(k=>g(k).value='')}}else{g('echeq_monto').value=g('echeq_monto').value;split()}}calc()};
+  ['cotizacionId','proveedor'].forEach(k=>g(k).addEventListener('change',()=>reload(false)));g('proveedor_nuevo').addEventListener('input',()=>reload(false));
+  g('pagoTipo').addEventListener('change',()=>reload(true));
+  ['echeq_monto','efectivo_monto'].forEach(k=>g(k).addEventListener('input',()=>{split();calc()}));g('transf_monto').addEventListener('input',calc);
+  reload(false);
+}
 function crearPagoProveedor(a){
-  const tm=+a.transf_monto||0,em=+a.echeq_monto||0;
+  const tm=+a.transf_monto||0,em=+a.echeq_monto||0,ef=+a.efectivo_monto||0;
   a={...a,proveedor:ensureProv(a.proveedor_nuevo||a.proveedor)};
-  if(!a.proveedor)return{error:'Falta proveedor'};if(!(tm>0||em>0))return{error:'Falta monto de transferencia o de eCheq'};
+  if(!a.proveedor)return{error:'Falta proveedor'};if(!(tm>0||em>0||ef>0))return{error:'Falta el monto del pago'};
   const q=a.cotizacion_numero?S.cotizaciones.find(x=>x.numero==a.cotizacion_numero):null;
   const g=uid(),f=a.fecha||today(),ec=a.echeq_fecha||'',pend=em>0&&ec&&ec>today();
   const base={tipo:'egreso',proveedor:a.proveedor,cotizacionId:q?.id||q||(a.cotizacionId||''),grupoId:g,conciliado:false,cargo:0};
   const lines=[];
   if(tm>0)lines.push({...base,fecha:f,monto:tm,medio:'transferencia',concepto:`${a.concepto||'Pago a '+a.proveedor} · transferencia`});
   if(em>0)lines.push({...base,fecha:f,monto:em,medio:'echeq',chequeNro:a.echeq_nro||'',chequeFecha:ec,chequeEstado:pend?'pendiente':'acreditado',concepto:`${a.concepto||'Pago a '+a.proveedor} · eCheq`});
+  if(ef>0)lines.push({...base,fecha:f,monto:ef,medio:'efectivo',concepto:`${a.concepto||'Pago a '+a.proveedor} · efectivo`});
   lines.forEach(v=>{const qq=S.cotizaciones.find(x=>x.id===v.cotizacionId);S.movimientos.push({id:uid(),origen:'manual',clienteId:qq?qq.clienteId:'',...v})});
   save();render();
-  return{ok:true,proveedor:a.proveedor,total:tm+em,transferencia:tm,echeq:em,echeq_debita:ec||null,echeq_estado:em>0?(pend?'pendiente':'acreditado'):null};
+  return{ok:true,proveedor:a.proveedor,total:tm+em+ef,transferencia:tm,echeq:em,efectivo:ef,echeq_debita:ec||null,echeq_estado:em>0?(pend?'pendiente':'acreditado'):null};
 }
 function provResumen(){
   const m={};S.movimientos.filter(x=>x.tipo==='egreso'&&x.proveedor).forEach(x=>{const r=m[x.proveedor]||(m[x.proveedor]={tot:0,tr:0,ea:0,ep:0,ef:0,otro:0});r.tot+=x.monto;
@@ -640,14 +665,14 @@ function provResumen(){
 }
 const provCard=()=>{const m=provResumen(),k=Object.keys(m);if(!k.length)return'';
   return `<div class="card" style="margin-top:14px"><h3>Pagos a proveedores</h3><div class="tw"><table><tr><th>Proveedor</th><th class="r">Total</th><th class="r">Transferencia</th><th class="r">eCheq debitado</th><th class="r">eCheq pendiente</th></tr>${k.map(n=>{const r=m[n];return `<tr><td><b>${findProv(n)?`<a href="#/proveedores/${findProv(n).id}">${esc(n)}</a>`:esc(n)}</b></td><td class="r">${money(r.tot)}</td><td class="r">${money(r.tr+r.otro)}</td><td class="r">${money(r.ea)}</td><td class="r ${r.ep?'neg':''}">${r.ep?money(r.ep)+'<div class="mut" style="font-size:12px">débita '+fmtD(r.ef)+'</div>':'—'}</td></tr>`}).join('')}</table></div></div>`};
-const pagoProvFields=()=>[{k:'proveedor',label:'Proveedor',type:'select',options:provOpts()},{k:'proveedor_nuevo',label:'…o proveedor nuevo (se crea su ficha)'},{k:'concepto',label:'Concepto (ej: compra de mates)',full:true},{k:'cotizacionId',label:'Cotización relacionada (opcional)',type:'select',options:[['','— ninguna —'],...S.cotizaciones.map(q=>[q.id,`N° ${q.numero} · ${cli(q.clienteId)?.nombre||'—'}`])]},{k:'fecha',label:'Fecha del pago',type:'date',required:true},{k:'transf_monto',label:'Parte por TRANSFERENCIA (ARS)',type:'number',step:'any'},{k:'echeq_monto',label:'Parte por eCHEQ (ARS)',type:'number',step:'any'},{k:'echeq_nro',label:'N° de eCheq'},{k:'echeq_fecha',label:'Fecha de débito del eCheq',type:'date'}];
+const pagoProvFields=()=>[{k:'proveedor',label:'Proveedor',type:'select',options:provOpts()},{k:'proveedor_nuevo',label:'…o proveedor nuevo (se crea su ficha)'},{k:'concepto',label:'Concepto (ej: compra de mates)',full:true},{k:'cotizacionId',label:'Cotización relacionada (opcional)',type:'select',options:[['','— ninguna —'],...S.cotizaciones.map(q=>[q.id,`N° ${q.numero} · ${cli(q.clienteId)?.nombre||'—'}`])]},{k:'fecha',label:'Fecha del pago',type:'date',required:true},{k:'pagoTipo',label:'Tipo de pago',type:'select',options:[['total','Pago total (lo que falta pagar de la cotización)'],['parcial','Pago parcial (adelanto / cuotas)']]},{k:'transf_monto',label:'Parte por TRANSFERENCIA (ARS)',type:'number',step:'any'},{k:'echeq_monto',label:'Parte por eCHEQ (ARS)',type:'number',step:'any'},{k:'efectivo_monto',label:'Parte en EFECTIVO (ARS)',type:'number',step:'any'},{k:'echeq_nro',label:'N° de eCheq'},{k:'echeq_fecha',label:'Fecha de débito del eCheq',type:'date'}];
 Object.assign(A,{
   newprov(){openForm({title:'Nuevo proveedor',fields:PROV_FIELDS,values:{},onSave(v){if(findProv(v.nombre)&&provKey(findProv(v.nombre).nombre)===provKey(v.nombre)){alert('Ya existe un proveedor con ese nombre.');return false}PV().push({id:uid(),...v,creado:today()});save();render()}})},
   editprov(el){const p=PV().find(x=>x.id===el.dataset.id);openForm({title:'Ficha del proveedor',fields:PROV_FIELDS,values:p,onSave(v){const old=p.nombre;if(PV().some(x=>x.id!==p.id&&provKey(x.nombre)===provKey(v.nombre))){alert('Ya existe otro proveedor con ese nombre.');return false}
     if(old!==v.nombre){S.movimientos.forEach(m=>{if(provKey(m.proveedor)===provKey(old))m.proveedor=v.nombre});S.productos.forEach(x=>{if(provKey(x.proveedor)===provKey(old))x.proveedor=v.nombre});AG().forEach(a=>{if(provKey(a.proveedor)===provKey(old))a.proveedor=v.nombre})}
     Object.assign(p,v);save();render()}})},
   delprov(el){const p=PV().find(x=>x.id===el.dataset.id);if(movsProv(p).length||prodsProv(p).length){alert('Este proveedor tiene pagos o productos asociados. No se puede eliminar.');return}if(confirm('¿Eliminar a '+p.nombre+'?')){S.proveedores=PV().filter(x=>x.id!==p.id);save();location.hash='#/proveedores'}},
-  pagoprov(el){openForm({title:'Pago a proveedor (transferencia + eCheq)',saveLabel:'Registrar pago',fields:pagoProvFields(),values:{fecha:today(),proveedor:el&&el.dataset&&el.dataset.p||''},onSave(v){const r=crearPagoProveedor(v);if(r.error){alert(r.error);return false}toast('Pago registrado: '+money(r.total))}})}
+  pagoprov(el){openForm({title:'Pago a proveedor',saveLabel:'Registrar pago',fields:pagoProvFields(),values:{fecha:today(),pagoTipo:'total',proveedor:el&&el.dataset&&el.dataset.p||''},setup:pagoProvSetup,onSave(v){const r=crearPagoProveedor(v);if(r.error){alert(r.error);return false}toast('Pago registrado: '+money(r.total))}})}
 });
 Object.assign(A,{
   newag(){openForm({title:'Programar cobro / pago',fields:agFields(),values:{tipo:'cobro',fecha:addDays(today(),7)},onSave(v){AG().push({id:uid(),...v,hecho:false});save();render()}})},
