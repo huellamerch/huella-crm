@@ -135,10 +135,14 @@ function qTot(q){
   const venta=its.reduce((a,i)=>a+i.cant*i.precio,0);
   const costoI=its.reduce((a,i)=>a+i.cant*i.costo,0);
   const costo=costoI+((its.length?+q.envioCosto:0)||0);
-  const margen=venta-costo;
+  const cargos=cargosQ(q.id);
+  const margen=venta-costo-cargos;
   const real=S.movimientos.filter(m=>m.cotizacionId===q.id&&m.tipo==='egreso').reduce((a,m)=>a+m.monto,0);
-  return{venta,costo,margen,mpct:venta?margen/venta*100:0,markup:costo?margen/costo*100:0,real,sel:its.length};
+  return{venta,costo,cargos,margen,mpct:venta?margen/venta*100:0,markup:costo?margen/costo*100:0,real,sel:its.length};
 }
+const isPend=m=>m.medio==='echeq'&&m.chequeEstado==='pendiente';
+const netoMov=m=>m.tipo==='ingreso'?m.monto-(+m.cargo||0):m.monto;
+const cargosQ=qid=>S.movimientos.filter(m=>m.cotizacionId===qid&&m.tipo==='ingreso').reduce((a,m)=>a+(+m.cargo||0),0);
 const cobrado=qid=>S.movimientos.filter(m=>m.cotizacionId===qid&&m.tipo==='ingreso').reduce((a,m)=>a+m.monto,0);
 const valida=q=>addDays(q.fecha,+q.validez||10);
 const qEstadoVis=q=>(q.estado==='enviada'&&valida(q)<today())?['vencida','Vencida']:[q.estado,lbl(Q_ESTADOS,q.estado)];
@@ -180,7 +184,8 @@ V.dashboard=()=>{
   const rech=S.cotizaciones.filter(q=>q.estado==='rechazada').length;
   const cierre=(acc.length+rech)?acc.length/(acc.length+rech)*100:0;
   const movMes=S.movimientos.filter(m=>m.fecha.startsWith(mk));
-  const caja=movMes.reduce((a,m)=>a+(m.tipo==='ingreso'?m.monto:-m.monto),0);
+  const caja=movMes.filter(m=>!isPend(m)).reduce((a,m)=>a+(m.tipo==='ingreso'?netoMov(m):-m.monto),0);
+  const cargosMes=movMes.reduce((a,m)=>a+(m.tipo==='ingreso'?(+m.cargo||0):0),0);
   const months=[];for(let i=5;i>=0;i--){const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-i);months.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'))}
   const series=months.map(m=>{const a=acc.filter(q=>q.fecha.startsWith(m));return{m,v:sm(a,'venta'),g:sm(a,'margen')}});
   const mx=Math.max(1,...series.map(s=>s.v));
@@ -197,7 +202,7 @@ V.dashboard=()=>{
    <div class="card kpi"><div class="l">Ventas del mes</div><div class="v">${money(ventaMes)}</div><div class="s">${accMes.length} cotización(es) aceptada(s)</div></div>
    <div class="card kpi"><div class="l">Margen del mes</div><div class="v ${margMes>=0?'pos':'neg'}">${money(margMes)}</div><div class="s">${pct(ventaMes?margMes/ventaMes*100:0)} sobre venta</div></div>
    <div class="card kpi"><div class="l">Por cobrar</div><div class="v">${money(porCobrar)}</div><div class="s">de cotizaciones aceptadas</div></div>
-   <div class="card kpi"><div class="l">Caja del mes</div><div class="v ${caja>=0?'pos':'neg'}">${money(caja)}</div><div class="s">ingresos − egresos</div></div>
+   <div class="card kpi"><div class="l">Caja del mes</div><div class="v ${caja>=0?'pos':'neg'}">${money(caja)}</div><div class="s">ingresos netos − egresos${cargosMes?` · cargos de cobro ${money(cargosMes)}`:''}</div></div>
   </div>
   <div class="grid g4" style="margin-bottom:14px">
    <div class="card kpi"><div class="l">Cotizado abierto</div><div class="v">${money(abiertas.reduce((a,q)=>a+qTot(q).venta||0,0))}</div><div class="s">${abiertas.length} vigente(s) · alternativas sin elegir no suman</div></div>
@@ -269,9 +274,9 @@ function totHtml(){
   const t=qTot(draft),c=cobrado(draft.id);
   const alt=draft.modo==='alternativas';
   return `${alt&&!t.sel?'<div class="t" style="color:#f0c27b">Elegí la opción que acepta el cliente para ver el margen.</div>':''}
-  <div class="t"><span>Venta</span><b>${money(t.venta)}</b></div><div class="t"><span>Costo${(+draft.envioCosto)?' (incl. envío)':''}</span><span>${money(t.costo)}</span></div><hr>
+  <div class="t"><span>Venta</span><b>${money(t.venta)}</b></div><div class="t"><span>Costo${(+draft.envioCosto)?' (incl. envío)':''}</span><span>${money(t.costo)}</span></div>${t.cargos?`<div class="t"><span>Cargos de cobro (tarjeta/MP)</span><span>${money(t.cargos)}</span></div>`:''}<hr>
   <div class="t big"><span>Margen</span><span>${money(t.margen)}</span></div><div class="t"><span>Margen sobre venta</span><b>${pct(t.mpct)}</b></div><div class="t"><span>Markup sobre costo</span><b>${pct(t.markup)}</b></div>
-  ${t.real?`<hr><div class="t"><span>Costos reales cargados</span><span>${money(t.real)}</span></div><div class="t"><span>Margen real</span><b>${money(t.venta-t.real)}</b></div>`:''}
+  ${t.real?`<hr><div class="t"><span>Costos reales cargados</span><span>${money(t.real)}</span></div><div class="t"><span>Margen real</span><b>${money(t.venta-t.real-t.cargos)}</b></div>`:''}
   ${c?`<hr><div class="t"><span>Cobrado</span><span>${money(c)}</span></div><div class="t"><span>Saldo</span><b>${money(Math.max(0,t.venta-c))}</b></div>`:''}`;
 }
 function updTot(){
@@ -318,25 +323,26 @@ function sugerencias(m){
   const d=(m.concepto||'').toLowerCase();
   return S.cotizaciones.filter(q=>['enviada','aceptada'].includes(q.estado)).map(q=>{const t=qTot(q);return{q,t,pend:t.venta-cobrado(q.id)}}).filter(x=>x.t.sel&&x.pend>0.5).map(x=>{
     const amt=[x.t.venta*.5,x.pend,x.t.venta].some(v=>Math.abs(v-m.monto)<=Math.max(1,v*.002));
+    const amt2=!amt&&[x.t.venta*.5,x.pend,x.t.venta].some(v=>m.monto<v&&m.monto>=v*.85);
     const nm=(cli(x.q.clienteId)?.nombre||'').toLowerCase().split(/\s+/).filter(w=>w.length>3).some(w=>d.includes(w));
-    return{...x,amt,nm};
-  }).filter(x=>x.amt||x.nm).slice(0,3);
+    return{...x,amt,amt2,nm};
+  }).filter(x=>x.amt||x.amt2||x.nm).slice(0,3);
 }
 V.conciliacion=()=>{
-  const ing=S.movimientos.filter(m=>m.tipo==='ingreso').reduce((a,m)=>a+m.monto,0),egr=S.movimientos.filter(m=>m.tipo==='egreso').reduce((a,m)=>a+m.monto,0);
+  const ing=S.movimientos.filter(m=>m.tipo==='ingreso'&&!isPend(m)).reduce((a,m)=>a+netoMov(m),0),cargosTot=S.movimientos.reduce((a,m)=>a+(m.tipo==='ingreso'?(+m.cargo||0):0),0),egr=S.movimientos.filter(m=>m.tipo==='egreso'&&!isPend(m)).reduce((a,m)=>a+m.monto,0),echP=S.movimientos.filter(m=>isPend(m));
   const sc=S.movimientos.filter(m=>!m.conciliado);
   let L=[...S.movimientos].sort((a,b)=>b.fecha.localeCompare(a.fecha));
   if(ui.mfil==='pend')L=L.filter(m=>!m.conciliado);
   const cxc=S.cotizaciones.filter(q=>q.estado==='aceptada').map(q=>({q,t:qTot(q),c:cobrado(q.id)})).filter(x=>x.t.venta-x.c>0.5);
   const sug=sc.map(m=>({m,s:sugerencias(m)})).filter(x=>x.s.length);
-  return `<div class="hd"><div><h1>Conciliación</h1><div class="sub">Cobros, pagos a proveedores y extracto bancario</div></div><div class="row"><label class="btn ghost" style="margin:0">Importar extracto CSV<input type="file" id="csvf" accept=".csv,.txt" hidden></label><button class="btn cobre" data-act="newmov">+ Movimiento</button></div></div>
-  <div class="grid g4" style="margin-bottom:14px"><div class="card kpi"><div class="l">Ingresos</div><div class="v pos">${money(ing)}</div></div><div class="card kpi"><div class="l">Egresos</div><div class="v neg">${money(egr)}</div></div><div class="card kpi"><div class="l">Neto</div><div class="v">${money(ing-egr)}</div></div><div class="card kpi"><div class="l">Sin conciliar</div><div class="v">${sc.length}</div></div></div>
-  ${sug.length?`<div class="card" style="margin-bottom:14px"><h3>Coincidencias sugeridas</h3>${sug.map(({m,s})=>s.map(x=>`<div class="note"><b>${fmtD(m.fecha)} · ${money(m.monto)}</b> “${esc(m.concepto)}” → ¿Cotización N° ${x.q.numero} (${esc(cli(x.q.clienteId)?.nombre||'—')}, ${money(x.t.venta)}, saldo ${money(x.pend)})? <span class="mut">${x.amt?'monto coincide':''} ${x.nm?'· nombre coincide':''}</span> <button class="btn sm" data-act="vincular" data-m="${m.id}" data-q="${x.q.id}">Vincular</button></div>`).join('')).join('')}</div>`:''}
+  return `<div class="hd"><div><h1>Conciliación</h1><div class="sub">Cobros, pagos a proveedores y extracto bancario</div></div><div class="row"><label class="btn ghost" style="margin:0">Importar extracto CSV<input type="file" id="csvf" accept=".csv,.txt" hidden></label><button class="btn" data-act="pagoprov">+ Pago a proveedor</button><button class="btn cobre" data-act="newmov">+ Movimiento</button></div></div>
+  <div class="grid g4" style="margin-bottom:14px"><div class="card kpi"><div class="l">Ingresos (netos)</div><div class="v pos">${money(ing)}</div>${cargosTot?`<div class="s">cargos de cobro: ${money(cargosTot)}</div>`:''}</div><div class="card kpi"><div class="l">Egresos</div><div class="v neg">${money(egr)}</div></div><div class="card kpi"><div class="l">Neto</div><div class="v">${money(ing-egr)}</div>${echP.length?`<div class="s">eCheq pendientes: a cobrar ${money(echP.filter(m=>m.tipo==='ingreso').reduce((a,m)=>a+m.monto,0))} · a pagar ${money(echP.filter(m=>m.tipo==='egreso').reduce((a,m)=>a+m.monto,0))}</div>`:''}</div><div class="card kpi"><div class="l">Sin conciliar</div><div class="v">${sc.length}</div></div></div>
+  ${sug.length?`<div class="card" style="margin-bottom:14px"><h3>Coincidencias sugeridas</h3>${sug.map(({m,s})=>s.map(x=>`<div class="note"><b>${fmtD(m.fecha)} · ${money(m.monto)}</b> “${esc(m.concepto)}” → ¿Cotización N° ${x.q.numero} (${esc(cli(x.q.clienteId)?.nombre||'—')}, ${money(x.t.venta)}, saldo ${money(x.pend)})? <span class="mut">${x.amt?'monto coincide':x.amt2?'monto menor: ¿cargo de cobro?':''} ${x.nm?'· nombre coincide':''}</span> <button class="btn sm" data-act="vincular" data-m="${m.id}" data-q="${x.q.id}">Vincular</button></div>`).join('')).join('')}</div>`:''}
   <div class="grid g21"><div class="card"><h3>Movimientos</h3><div class="tools"><select id="mfil"><option value="todos"${ui.mfil==='todos'?' selected':''}>Todos</option><option value="pend"${ui.mfil==='pend'?' selected':''}>Sin conciliar</option></select></div>
-  ${L.length?`<div class="tw"><table><tr><th>Fecha</th><th>Concepto</th><th>Tipo</th><th>Cotización</th><th class="r">Monto</th><th class="c">Conc.</th><th></th></tr>${L.map(m=>{const q=S.cotizaciones.find(x=>x.id===m.cotizacionId);return `<tr><td>${fmtD(m.fecha)}</td><td>${esc(m.concepto)}<div class="mut">${esc(m.medio||'')}${m.proveedor?' · '+esc(m.proveedor):''}</div></td><td>${badge(m.tipo,m.tipo)}</td><td>${q?`<a href="#/cotizaciones/${q.id}">N° ${q.numero}</a>`:'<span class="mut">—</span>'}</td><td class="r ${m.tipo==='egreso'?'neg':'pos'}">${m.tipo==='egreso'?'−':''}${money(m.monto)}</td><td class="c"><input type="checkbox" data-act="toggleconc" data-id="${m.id}"${m.conciliado?' checked':''}></td><td class="r"><button class="btn sm ghost" data-act="editmov" data-id="${m.id}">Editar</button> <button class="btn sm ghost" data-act="delmov" data-id="${m.id}">×</button></td></tr>`}).join('')}</table></div>`:'<div class="empty">Sin movimientos. Cargá uno o importá el extracto del banco.</div>'}</div>
+  ${L.length?`<div class="tw"><table><tr><th>Fecha</th><th>Concepto</th><th>Tipo</th><th>Cotización</th><th class="r">Monto</th><th class="c">Conc.</th><th></th></tr>${L.map(m=>{const q=S.cotizaciones.find(x=>x.id===m.cotizacionId);return `<tr><td>${fmtD(m.fecha)}</td><td>${esc(m.concepto)}<div class="mut">${esc(m.medio==='echeq'?'eCheq':m.medio||'')}${m.medio==='echeq'?` ${m.chequeNro?'N° '+esc(m.chequeNro)+' ':''}· débito ${fmtD(m.chequeFecha)||'s/f'} · <b style="color:${m.chequeEstado==='pendiente'?'#b25c3a':'#3F4A34'}">${m.chequeEstado==='pendiente'?'PENDIENTE':m.chequeEstado==='acreditado'?'acreditado':''}</b>`:''}${m.proveedor?' · '+esc(m.proveedor):''}${m.grupoId?' · pago dividido':''}</div></td><td>${badge(m.tipo,m.tipo)}</td><td>${q?`<a href="#/cotizaciones/${q.id}">N° ${q.numero}</a>`:'<span class="mut">—</span>'}</td><td class="r ${m.tipo==='egreso'?'neg':'pos'}">${m.tipo==='egreso'?'−':''}${money(m.monto)}${+m.cargo?`<div class="mut" style="font-size:12px">cargo −${money(m.cargo)}${m.cargoNota?' ('+esc(m.cargoNota)+')':''}<br>neto ${money(netoMov(m))}</div>`:''}</td><td class="c"><input type="checkbox" data-act="toggleconc" data-id="${m.id}"${m.conciliado?' checked':''}></td><td class="r"><button class="btn sm ghost" data-act="editmov" data-id="${m.id}">Editar</button> <button class="btn sm ghost" data-act="delmov" data-id="${m.id}">×</button></td></tr>`}).join('')}</table></div>`:'<div class="empty">Sin movimientos. Cargá uno o importá el extracto del banco.</div>'}</div>
   <div class="card"><h3>Cuentas por cobrar</h3>${cxc.length?`<table>${cxc.map(x=>`<tr><td><a href="#/cotizaciones/${x.q.id}"><b>N° ${x.q.numero}</b></a><div class="mut">${esc(cli(x.q.clienteId)?.nombre||'—')}</div></td><td class="r">${money(x.t.venta-x.c)}<div class="mut">de ${money(x.t.venta)}</div></td><td class="r"><button class="btn sm" data-act="cobrar" data-id="${x.q.id}">Cobrar</button></td></tr>`).join('')}</table>`:'<div class="empty">Sin saldos pendientes.</div>'}</div></div>`;
 };
-function movFields(){return[{k:'tipo',label:'Tipo',type:'select',options:[['ingreso','Ingreso (cobro)'],['egreso','Egreso (pago)']]},{k:'fecha',label:'Fecha',type:'date',required:true},{k:'monto',label:'Monto (ARS)',type:'number',step:'any',required:true},{k:'medio',label:'Medio',type:'select',options:[['transferencia','Transferencia'],['mercadopago','Mercado Pago'],['efectivo','Efectivo'],['otro','Otro']]},{k:'concepto',label:'Concepto',full:true,required:true},{k:'cotizacionId',label:'Cotización relacionada',type:'select',options:[['','— ninguna —'],...S.cotizaciones.map(q=>[q.id,`N° ${q.numero} · ${cli(q.clienteId)?.nombre||'—'}`])]},{k:'proveedor',label:'Proveedor (si es egreso)'},{k:'conciliado',label:'Ya conciliado con el banco',type:'checkbox',full:true}]}
+function movFields(){return[{k:'tipo',label:'Tipo',type:'select',options:[['ingreso','Ingreso (cobro)'],['egreso','Egreso (pago)']]},{k:'fecha',label:'Fecha',type:'date',required:true},{k:'monto',label:'Monto bruto (ARS) — lo que pagó el cliente',type:'number',step:'any',required:true},{k:'cargo',label:'Cargo / comisión / impuestos retenidos (ARS) — opcional',type:'number',step:'any'},{k:'cargoNota',label:'Detalle del cargo (ej: Mercado Pago, tarjeta de crédito)'},{k:'medio',label:'Medio',type:'select',options:[['transferencia','Transferencia'],['mercadopago','Mercado Pago'],['tarjeta','Tarjeta de crédito/débito'],['echeq','eCheq'],['efectivo','Efectivo'],['otro','Otro']]},{k:'chequeNro',label:'N° de eCheq (solo si el medio es eCheq)'},{k:'chequeFecha',label:'Fecha de débito/acreditación del eCheq',type:'date'},{k:'chequeEstado',label:'Estado del eCheq',type:'select',options:[['','— no aplica —'],['pendiente','Pendiente (todavía no se debitó/acreditó)'],['acreditado','Ya debitado/acreditado']]},{k:'concepto',label:'Concepto',full:true,required:true},{k:'cotizacionId',label:'Cotización relacionada',type:'select',options:[['','— ninguna —'],...S.cotizaciones.map(q=>[q.id,`N° ${q.numero} · ${cli(q.clienteId)?.nombre||'—'}`])]},{k:'proveedor',label:'Proveedor (si es egreso)'},{k:'conciliado',label:'Ya conciliado con el banco',type:'checkbox',full:true}]}
 function saveMov(v,id){
   const q=S.cotizaciones.find(x=>x.id===v.cotizacionId);
   const base={...v,clienteId:q?q.clienteId:''};
@@ -423,11 +429,14 @@ const A={
   toggleconc(el){const m=S.movimientos.find(x=>x.id===el.dataset.id);m.conciliado=el.checked;save();render()},
   cobrar(el){const q=S.cotizaciones.find(x=>x.id===el.dataset.id),t=qTot(q),pend=Math.max(0,t.venta-cobrado(q.id)),sena=cobrado(q.id)===0?Math.round(t.venta*.5):pend;
     openForm({title:`Cobro · Cotización N° ${q.numero}`,fields:movFields().filter(f=>!['tipo','proveedor','cotizacionId'].includes(f.k)),values:{fecha:today(),monto:sena,medio:'transferencia',concepto:`${cobrado(q.id)===0?'Seña':'Saldo'} cotización N° ${q.numero} ${cli(q.clienteId)?.nombre||''}`},onSave(v){saveMov({...v,tipo:'ingreso',cotizacionId:q.id,proveedor:''})}})},
-  vincular(el){const m=S.movimientos.find(x=>x.id===el.dataset.m),q=S.cotizaciones.find(x=>x.id===el.dataset.q);m.cotizacionId=q.id;m.clienteId=q.clienteId;m.conciliado=true;if(q.estado!=='aceptada'){q.estado='aceptada';addHist(q.clienteId,`Cotización N° ${q.numero} aceptada (cobro conciliado).`);const c=cli(q.clienteId);if(c)c.estado='ganado'}save();render();toast('Movimiento conciliado')},
+  vincular(el){const m=S.movimientos.find(x=>x.id===el.dataset.m),q=S.cotizaciones.find(x=>x.id===el.dataset.q);
+    {const t=qTot(q),pend=t.venta-cobrado(q.id);const exp=[t.venta*.5,pend,t.venta].filter(v=>m.monto<v&&m.monto>=v*.85).sort((a,b)=>a-b)[0];
+     if(exp&&!(+m.cargo)){const d=Math.round((exp-m.monto)*100)/100;if(confirm(`El ingreso es ${money(d)} menor a lo esperado (${money(exp)}).\n\n¿La diferencia es un cargo/comisión de cobro (tarjeta, Mercado Pago)?\nAceptar = registrar el cobro bruto ${money(exp)} con un cargo de ${money(d)}.\nCancelar = dejarlo como está.`)){m.monto=exp;m.cargo=d;m.cargoNota='Cargo de cobro'}}}
+m.cotizacionId=q.id;m.clienteId=q.clienteId;m.conciliado=true;if(q.estado!=='aceptada'){q.estado='aceptada';addHist(q.clienteId,`Cotización N° ${q.numero} aceptada (cobro conciliado).`);const c=cli(q.clienteId);if(c)c.estado='ganado'}save();render();toast('Movimiento conciliado')},
   /* config */
   export(){S.lastBackup=today();save();download(`huella-crm-respaldo-${today()}.json`,JSON.stringify(S,null,1),'application/json');render()},
-  csvq(){const r=[['numero','fecha','cliente','estado','venta','costo','margen','margen_pct','cobrado']];S.cotizaciones.forEach(q=>{const t=qTot(q);r.push([q.numero,q.fecha,cli(q.clienteId)?.nombre||'',q.estado,t.venta,t.costo,t.margen,t.mpct.toFixed(1),cobrado(q.id)])});download('cotizaciones.csv','﻿'+r.map(x=>x.map(csvCell).join(';')).join('\n'),'text/csv')},
-  csvm(){const r=[['fecha','tipo','monto','medio','concepto','proveedor','cotizacion','conciliado']];S.movimientos.forEach(m=>{const q=S.cotizaciones.find(x=>x.id===m.cotizacionId);r.push([m.fecha,m.tipo,m.monto,m.medio,m.concepto,m.proveedor||'',q?q.numero:'',m.conciliado?'si':'no'])});download('movimientos.csv','﻿'+r.map(x=>x.map(csvCell).join(';')).join('\n'),'text/csv')},
+  csvq(){const r=[['numero','fecha','cliente','estado','venta','costo','cargos_cobro','margen','margen_pct','cobrado']];S.cotizaciones.forEach(q=>{const t=qTot(q);r.push([q.numero,q.fecha,cli(q.clienteId)?.nombre||'',q.estado,t.venta,t.costo,t.cargos,t.margen,t.mpct.toFixed(1),cobrado(q.id)])});download('cotizaciones.csv','﻿'+r.map(x=>x.map(csvCell).join(';')).join('\n'),'text/csv')},
+  csvm(){const r=[['fecha','tipo','monto_bruto','cargo','neto','medio','cheque_nro','cheque_debito','cheque_estado','concepto','proveedor','cotizacion','conciliado']];S.movimientos.forEach(m=>{const q=S.cotizaciones.find(x=>x.id===m.cotizacionId);r.push([m.fecha,m.tipo,m.monto,+m.cargo||0,netoMov(m),m.medio,m.chequeNro||'',m.chequeFecha||'',m.chequeEstado||'',m.concepto,m.proveedor||'',q?q.numero:'',m.conciliado?'si':'no'])});download('movimientos.csv','﻿'+r.map(x=>x.map(csvCell).join(';')).join('\n'),'text/csv')},
   reset(){if(confirm('Esto borra TODOS los datos de este navegador. ¿Continuar?')&&confirm('Última confirmación: ¿borrar todo?')){S={v:1,lastBackup:'',config:seed().config,clientes:[],productos:[],cotizaciones:[],movimientos:[]};save();location.hash='#/dashboard';render()}}
 };
 function toast(t){const d=document.createElement('div');d.textContent=t;d.style.cssText='position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1F231F;color:#fff;padding:10px 18px;border-radius:99px;z-index:99;box-shadow:0 6px 24px #0006';document.body.appendChild(d);setTimeout(()=>d.remove(),2200)}
@@ -468,10 +477,11 @@ function importCSV(txt){
 
 /* =====================  agenda de cobros y pagos  ===================== */
 const agEstado=a=>a.fecha<today()?'vencido':a.fecha===today()?'hoy':'proximo';
+const AGV=()=>AG().concat(S.movimientos.filter(m=>isPend(m)&&m.chequeFecha).map(m=>({id:'mov:'+m.id,virtual:true,tipo:m.tipo==='ingreso'?'cobro':'pago',fecha:m.chequeFecha,monto:m.monto,concepto:'eCheq'+(m.chequeNro?' N° '+m.chequeNro:'')+' · '+m.concepto,cotizacionId:m.cotizacionId||'',proveedor:m.proveedor||'',hecho:false})));
 const AG=()=>S.agenda||(S.agenda=[]);
 function saldoQ(q){return Math.max(0,qTot(q).venta-cobrado(q.id))}
 function alertas(){
-  const t=today(),en7=addDays(t,7),pend=AG().filter(a=>!a.hecho).sort((a,b)=>a.fecha.localeCompare(b.fecha));
+  const t=today(),en7=addDays(t,7),pend=AGV().filter(a=>!a.hecho).sort((a,b)=>a.fecha.localeCompare(b.fecha));
   const venc=pend.filter(a=>a.fecha<t),hoy=pend.filter(a=>a.fecha===t),prox=pend.filter(a=>a.fecha>t&&a.fecha<=en7);
   const sinFecha=S.cotizaciones.filter(q=>q.estado==='aceptada'&&saldoQ(q)>0.5&&!pend.some(a=>a.tipo==='cobro'&&a.cotizacionId===q.id));
   return{venc,hoy,prox,sinFecha,n:venc.length+hoy.length}
@@ -487,26 +497,51 @@ function alertCard(){
 }
 function agFields(){return[{k:'tipo',label:'Tipo',type:'select',options:[['cobro','Cobro (me tienen que pagar)'],['pago','Pago (yo tengo que pagar)']]},{k:'fecha',label:'Fecha (próximo cobro / pago)',type:'date',required:true},{k:'monto',label:'Monto (ARS)',type:'number',step:'any',required:true},{k:'concepto',label:'Concepto',full:true},{k:'cotizacionId',label:'Cotización relacionada',type:'select',options:[['','— ninguna —'],...S.cotizaciones.map(q=>[q.id,`N° ${q.numero} · ${cli(q.clienteId)?.nombre||'—'}`])]},{k:'proveedor',label:'Proveedor (si es pago)'}]}
 V.agenda=()=>{
-  const t=today(),all=AG(),pend=all.filter(a=>!a.hecho).sort((a,b)=>a.fecha.localeCompare(b.fecha)),hechos=all.filter(a=>a.hecho).sort((a,b)=>(b.fechaHecho||'').localeCompare(a.fechaHecho||'')).slice(0,15);
+  const t=today(),all=AG(),pend=AGV().filter(a=>!a.hecho).sort((a,b)=>a.fecha.localeCompare(b.fecha)),hechos=all.filter(a=>a.hecho).sort((a,b)=>(b.fechaHecho||'').localeCompare(a.fechaHecho||'')).slice(0,15);
   const sum=(arr,tipo)=>arr.filter(a=>a.tipo===tipo).reduce((x,a)=>x+a.monto,0);
   const en30=addDays(t,30),next=pend.filter(a=>a.fecha<=en30),A_=alertas();
   const st=a=>a.fecha<t?'<span class="badge b-vencida">Vencido</span>':a.fecha===t?'<span class="badge b-enviada">Hoy</span>':'<span class="badge b-borrador">'+fmtD(a.fecha)+'</span>';
-  return `<div class="hd"><div><h1>Cobros y pagos</h1><div class="sub">Fechas programadas y alertas</div></div><div class="row"><button class="btn cobre" data-act="newag">+ Programar cobro / pago</button></div></div>
+  return `<div class="hd"><div><h1>Cobros y pagos</h1><div class="sub">Fechas programadas y alertas</div></div><div class="row"><button class="btn" data-act="pagoprov">+ Pago a proveedor</button><button class="btn cobre" data-act="newag">+ Programar cobro / pago</button></div></div>
   <div class="grid g4" style="margin-bottom:14px"><div class="card kpi"><div class="l">A cobrar (30 días)</div><div class="v pos">${money(sum(next,'cobro'))}</div></div><div class="card kpi"><div class="l">A pagar (30 días)</div><div class="v neg">${money(sum(next,'pago'))}</div></div><div class="card kpi"><div class="l">Vencidos</div><div class="v ${A_.venc.length?'neg':''}">${A_.venc.length}</div></div><div class="card kpi"><div class="l">Saldos sin fecha</div><div class="v">${A_.sinFecha.length}</div><div class="s">cotizaciones aceptadas</div></div></div>
   ${A_.sinFecha.map(q=>`<div class="note">N° ${q.numero} (${esc(cli(q.clienteId)?.nombre||'—')}): saldo ${money(saldoQ(q))} sin fecha de cobro. <button class="btn sm" data-act="progcobro" data-id="${q.id}">Programar cobro</button></div>`).join('')}
-  <div class="card"><h3>Pendientes</h3>${pend.length?`<div class="tw"><table><tr><th>Tipo</th><th>Detalle</th><th>Cuándo</th><th class="r">Monto</th><th></th></tr>${pend.map(a=>`<tr><td><span class="badge b-${a.tipo==='cobro'?'ganado':'rechazada'}">${a.tipo==='cobro'?'Cobro':'Pago'}</span></td><td>${esc(agTxt(a))}</td><td>${st(a)}</td><td class="r" style="white-space:nowrap">${money(a.monto)}</td><td class="r" style="white-space:nowrap"><button class="btn sm" data-act="doneag" data-id="${a.id}">Hecho</button> <button class="btn sm ghost" data-act="editag" data-id="${a.id}">Editar</button> <button class="btn sm ghost" data-act="delag" data-id="${a.id}">✕</button></td></tr>`).join('')}</table></div>`:'<div class="empty">Nada programado. Usá “Programar cobro / pago”.</div>'}</div>
-  ${hechos.length?`<div class="card" style="margin-top:14px"><h3>Hechos recientemente</h3><div class="tw"><table>${hechos.map(a=>`<tr class="mut"><td>${a.tipo==='cobro'?'Cobro':'Pago'}</td><td>${esc(agTxt(a))}</td><td>${fmtD(a.fechaHecho||a.fecha)}</td><td class="r">${money(a.monto)}</td></tr>`).join('')}</table></div></div>`:''}`;
+  <div class="card"><h3>Pendientes</h3>${pend.length?`<div class="tw"><table><tr><th>Tipo</th><th>Detalle</th><th>Cuándo</th><th class="r">Monto</th><th></th></tr>${pend.map(a=>`<tr><td><span class="badge b-${a.tipo==='cobro'?'ganado':'rechazada'}">${a.tipo==='cobro'?'Cobro':'Pago'}</span></td><td>${esc(agTxt(a))}</td><td>${st(a)}</td><td class="r" style="white-space:nowrap">${money(a.monto)}</td><td class="r" style="white-space:nowrap"><button class="btn sm" data-act="doneag" data-id="${a.id}">${a.virtual?'Ya se debitó':'Hecho'}</button>${a.virtual?'':` <button class="btn sm ghost" data-act="editag" data-id="${a.id}">Editar</button> <button class="btn sm ghost" data-act="delag" data-id="${a.id}">✕</button>`}</td></tr>`).join('')}</table></div>`:'<div class="empty">Nada programado. Usá “Programar cobro / pago”.</div>'}</div>
+  ${provCard()}${hechos.length?`<div class="card" style="margin-top:14px"><h3>Hechos recientemente</h3><div class="tw"><table>${hechos.map(a=>`<tr class="mut"><td>${a.tipo==='cobro'?'Cobro':'Pago'}</td><td>${esc(agTxt(a))}</td><td>${fmtD(a.fechaHecho||a.fecha)}</td><td class="r">${money(a.monto)}</td></tr>`).join('')}</table></div></div>`:''}`;
 };
 function agCardQ(q){
   const L=AG().filter(a=>a.cotizacionId===q.id).sort((a,b)=>a.fecha.localeCompare(b.fecha));
   return `<div class="card"><h3>Próximos cobros</h3>${L.length?`<table>${L.map(a=>`<tr class="${a.hecho?'mut':''}"><td>${fmtD(a.fecha)}${!a.hecho&&a.fecha<today()?' <span class="badge b-vencida">Vencido</span>':''}</td><td class="r">${money(a.monto)}</td><td class="r">${a.hecho?'✔':`<button class="btn sm ghost" data-act="editag" data-id="${a.id}">Editar</button>`}</td></tr>`).join('')}</table>`:'<div class="mut" style="margin-bottom:8px">Sin fecha de cobro programada.</div>'}<button class="btn sm" style="margin-top:8px" data-act="progcobro" data-id="${q.id}">+ Programar cobro</button></div>`;
 }
+function crearPagoProveedor(a){
+  const tm=+a.transf_monto||0,em=+a.echeq_monto||0;
+  if(!a.proveedor)return{error:'Falta proveedor'};if(!(tm>0||em>0))return{error:'Falta monto de transferencia o de eCheq'};
+  const q=a.cotizacion_numero?S.cotizaciones.find(x=>x.numero==a.cotizacion_numero):null;
+  const g=uid(),f=a.fecha||today(),ec=a.echeq_fecha||'',pend=em>0&&ec&&ec>today();
+  const base={tipo:'egreso',proveedor:a.proveedor,cotizacionId:q?.id||q||(a.cotizacionId||''),grupoId:g,conciliado:false,cargo:0};
+  const lines=[];
+  if(tm>0)lines.push({...base,fecha:f,monto:tm,medio:'transferencia',concepto:`${a.concepto||'Pago a '+a.proveedor} · transferencia`});
+  if(em>0)lines.push({...base,fecha:f,monto:em,medio:'echeq',chequeNro:a.echeq_nro||'',chequeFecha:ec,chequeEstado:pend?'pendiente':'acreditado',concepto:`${a.concepto||'Pago a '+a.proveedor} · eCheq`});
+  lines.forEach(v=>{const qq=S.cotizaciones.find(x=>x.id===v.cotizacionId);S.movimientos.push({id:uid(),origen:'manual',clienteId:qq?qq.clienteId:'',...v})});
+  save();render();
+  return{ok:true,proveedor:a.proveedor,total:tm+em,transferencia:tm,echeq:em,echeq_debita:ec||null,echeq_estado:em>0?(pend?'pendiente':'acreditado'):null};
+}
+function provResumen(){
+  const m={};S.movimientos.filter(x=>x.tipo==='egreso'&&x.proveedor).forEach(x=>{const r=m[x.proveedor]||(m[x.proveedor]={tot:0,tr:0,ea:0,ep:0,ef:0,otro:0});r.tot+=x.monto;
+    if(x.medio==='echeq'){if(isPend(x)){r.ep+=x.monto;if(x.chequeFecha&&(!r.ef||x.chequeFecha<r.ef))r.ef=x.chequeFecha}else r.ea+=x.monto}else if(x.medio==='transferencia')r.tr+=x.monto;else r.otro+=x.monto});
+  return m;
+}
+const provCard=()=>{const m=provResumen(),k=Object.keys(m);if(!k.length)return'';
+  return `<div class="card" style="margin-top:14px"><h3>Pagos a proveedores</h3><div class="tw"><table><tr><th>Proveedor</th><th class="r">Total</th><th class="r">Transferencia</th><th class="r">eCheq debitado</th><th class="r">eCheq pendiente</th></tr>${k.map(n=>{const r=m[n];return `<tr><td><b>${esc(n)}</b></td><td class="r">${money(r.tot)}</td><td class="r">${money(r.tr+r.otro)}</td><td class="r">${money(r.ea)}</td><td class="r ${r.ep?'neg':''}">${r.ep?money(r.ep)+'<div class="mut" style="font-size:12px">débita '+fmtD(r.ef)+'</div>':'—'}</td></tr>`}).join('')}</table></div></div>`};
+const pagoProvFields=()=>[{k:'proveedor',label:'Proveedor',required:true,full:true},{k:'concepto',label:'Concepto (ej: compra de mates)',full:true},{k:'cotizacionId',label:'Cotización relacionada (opcional)',type:'select',options:[['','— ninguna —'],...S.cotizaciones.map(q=>[q.id,`N° ${q.numero} · ${cli(q.clienteId)?.nombre||'—'}`])]},{k:'fecha',label:'Fecha del pago',type:'date',required:true},{k:'transf_monto',label:'Parte por TRANSFERENCIA (ARS)',type:'number',step:'any'},{k:'echeq_monto',label:'Parte por eCHEQ (ARS)',type:'number',step:'any'},{k:'echeq_nro',label:'N° de eCheq'},{k:'echeq_fecha',label:'Fecha de débito del eCheq',type:'date'}];
+Object.assign(A,{
+  pagoprov(){openForm({title:'Pago a proveedor (transferencia + eCheq)',saveLabel:'Registrar pago',fields:pagoProvFields(),values:{fecha:today()},onSave(v){const r=crearPagoProveedor(v);if(r.error){alert(r.error);return false}toast('Pago registrado: '+money(r.total))}})}
+});
 Object.assign(A,{
   newag(){openForm({title:'Programar cobro / pago',fields:agFields(),values:{tipo:'cobro',fecha:addDays(today(),7)},onSave(v){AG().push({id:uid(),...v,hecho:false});save();render()}})},
   progcobro(el){const q=S.cotizaciones.find(x=>x.id===el.dataset.id);openForm({title:'Programar cobro · N° '+q.numero,fields:agFields(),values:{tipo:'cobro',fecha:addDays(today(),7),monto:Math.round(saldoQ(q)),concepto:'Cobro N° '+q.numero,cotizacionId:q.id},onSave(v){AG().push({id:uid(),...v,hecho:false});save();render();toast('Cobro programado')}})},
   editag(el){const a=AG().find(x=>x.id===el.dataset.id);openForm({title:'Editar',fields:agFields(),values:a,onSave(v){Object.assign(a,v);save();render()}})},
   delag(el){if(confirm('¿Borrar este vencimiento?')){S.agenda=AG().filter(x=>x.id!==el.dataset.id);save();render()}},
-  doneag(el){const a=AG().find(x=>x.id===el.dataset.id);
+  doneag(el){if(el.dataset.id.startsWith('mov:')){const m=S.movimientos.find(x=>x.id===el.dataset.id.slice(4));m.chequeEstado='acreditado';save();render();toast('eCheq marcado como acreditado');return}
+    const a=AG().find(x=>x.id===el.dataset.id);
     openForm({title:(a.tipo==='cobro'?'Registrar cobro':'Registrar pago'),saveLabel:'Registrar y marcar hecho',fields:movFields(),values:{tipo:a.tipo==='cobro'?'ingreso':'egreso',fecha:today(),monto:a.monto,medio:'transferencia',concepto:a.concepto||agTxt(a),cotizacionId:a.cotizacionId||'',proveedor:a.proveedor||''},
       onSave(v){a.hecho=true;a.fechaHecho=today();saveMov(v)}})}
 });
@@ -570,6 +605,12 @@ const TOOLS_IMPL={
     const q=a.cotizacion_numero?S.cotizaciones.find(x=>x.numero==a.cotizacion_numero):null;
     const it={id:uid(),tipo:a.tipo,fecha:a.fecha,monto:+a.monto,concepto:a.concepto||'',cotizacionId:q?.id||'',proveedor:a.proveedor||'',hecho:false};AG().push(it);save();return{ok:true,tipo:it.tipo,fecha:it.fecha,monto:it.monto,cotizacion:q?.numero||null}},
   listar_vencimientos(a){return AG().filter(x=>!x.hecho&&(!a.tipo||x.tipo===a.tipo)).sort((p,q)=>p.fecha.localeCompare(q.fecha)).map(x=>({tipo:x.tipo,fecha:x.fecha,monto:x.monto,detalle:agTxt(x),estado:agEstado(x)}))},
+  registrar_movimiento(a){
+    if(!['ingreso','egreso'].includes(a.tipo))return{error:'tipo debe ser ingreso o egreso'};if(!(+a.monto>0))return{error:'Falta monto bruto'};
+    const q=a.cotizacion_numero?S.cotizaciones.find(x=>x.numero==a.cotizacion_numero):null;if(a.cotizacion_numero&&!q)return{error:'No existe esa cotización'};
+    const v={tipo:a.tipo,fecha:/^\d{4}-\d{2}-\d{2}$/.test(a.fecha||'')?a.fecha:today(),monto:+a.monto,cargo:+a.cargo||0,cargoNota:a.cargo_detalle||'',medio:a.medio||'transferencia',concepto:a.concepto||(a.tipo==='ingreso'?'Cobro':'Pago'),cotizacionId:q?.id||'',proveedor:a.proveedor||'',conciliado:false};
+    saveMov(v);return{ok:true,tipo:v.tipo,bruto:v.monto,cargo:v.cargo,neto:netoMov(v),cotizacion:q?.numero||null,margen_cotizacion_pct:q?r2(qTot(q).mpct):null}},
+  registrar_pago_proveedor(a){return crearPagoProveedor(a)},
   configurar_impuestos(a){const d=imp();if(a.iva_pct!=null)d.iva=+a.iva_pct;if(a.iibb_pct!=null)d.iibb=+a.iibb_pct;if(a.comision_pct!=null)d.comision=+a.comision_pct;S.config.imp=d;save();return{ok:true,...d}}
 };
 const N=(d,extra)=>Object.assign({type:'NUMBER',description:d},extra||{});
@@ -584,6 +625,8 @@ const TOOLS_DECL=[
  {name:'crear_cotizacion',description:'Crea una cotización en BORRADOR en el CRM. Requiere precio_unitario por ítem (calculalo antes con la herramienta calcular). modo "alternativas" = el cliente elige una opción (no suma); "suma" = suma todo.',parameters:{type:'OBJECT',properties:{cliente:STR('Nombre del cliente (se crea si no existe)'),modo:STR('suma | alternativas'),envio_incluido:{type:'BOOLEAN'},envio_costo:N('Costo de envío ARS que absorbe Huella'),mostrar_total:{type:'BOOLEAN'},notas:STR(''),items:{type:'ARRAY',items:{type:'OBJECT',properties:{producto:STR('Nombre del producto'),desc:STR('Descripción visible'),cantidad:N(''),costo_unitario:N('Si no es un producto guardado'),precio_unitario:N('Precio de venta por unidad')},required:['cantidad','precio_unitario']}}},required:['cliente','items']}},
  {name:'programar_vencimiento',description:'Programa una fecha de próximo cobro (a un cliente) o de pago (a un proveedor) y genera alertas en el CRM.',parameters:{type:'OBJECT',properties:{tipo:STR('cobro | pago'),fecha:STR('YYYY-MM-DD'),monto:N('Monto ARS'),concepto:STR(''),cotizacion_numero:N('N° de cotización relacionada'),proveedor:STR('')},required:['tipo','fecha','monto']}},
  {name:'listar_vencimientos',description:'Lista cobros y pagos pendientes programados.',parameters:{type:'OBJECT',properties:{tipo:STR('cobro | pago (opcional)')}}},
+ {name:'registrar_movimiento',description:'Registra un cobro (ingreso) o pago (egreso) en el CRM. Para cobros con tarjeta/Mercado Pago, monto = bruto que pagó el cliente y cargo = comisión/impuestos retenidos; el neto es bruto − cargo y el cargo baja el margen real de la cotización.',parameters:{type:'OBJECT',properties:{tipo:STR('ingreso | egreso'),monto:N('Monto bruto ARS'),cargo:N('Cargo/comisión/impuestos retenidos ARS'),cargo_detalle:STR('Ej: Mercado Pago tarjeta de crédito'),fecha:STR('YYYY-MM-DD (default hoy)'),medio:STR('transferencia | mercadopago | tarjeta | efectivo | otro'),concepto:STR(''),cotizacion_numero:N('N° de cotización relacionada'),proveedor:STR('')},required:['tipo','monto']}},
+ {name:'registrar_pago_proveedor',description:'Registra un pago a un proveedor dividido en transferencia y/o eCheq. El eCheq queda PENDIENTE hasta su fecha de débito (genera alerta y no resta de la caja hasta que se debite).',parameters:{type:'OBJECT',properties:{proveedor:STR(''),concepto:STR(''),cotizacion_numero:N('N° de cotización relacionada'),fecha:STR('YYYY-MM-DD de la operación (default hoy)'),transf_monto:N('Parte pagada por transferencia ARS'),echeq_monto:N('Parte pagada con eCheq ARS'),echeq_nro:STR(''),echeq_fecha:STR('YYYY-MM-DD de débito del eCheq')},required:['proveedor']}},
  {name:'configurar_impuestos',description:'Guarda los porcentajes por defecto de IVA, Ingresos Brutos y comisión de cobro.',parameters:{type:'OBJECT',properties:{iva_pct:N(''),iibb_pct:N(''),comision_pct:N('')}}}
 ];
 const sysPrompt=()=>`Sos el asistente de Huella Merch (merchandising y regalos empresariales, Mendoza, Argentina), integrado en su CRM. Hablás en español rioplatense, breve y directo, sin sermones.
@@ -623,7 +666,7 @@ async function chatSend(text){
       if(!calls.length)break;
       const resp=[];
       for(const p of calls){let out;try{out=TOOLS_IMPL[p.functionCall.name]?TOOLS_IMPL[p.functionCall.name](p.functionCall.args||{}):{error:'herramienta desconocida'}}catch(e){out={error:String(e.message||e)}}
-        if(['crear_cotizacion','guardar_producto','crear_cliente'].includes(p.functionCall.name)&&out.ok)CHAT.ui.push({r:'t',t:'✔ '+({crear_cotizacion:'Cotización N° '+out.numero+' creada (borrador)',guardar_producto:'Producto '+out.accion+': '+out.nombre,crear_cliente:'Cliente '+out.accion+': '+out.nombre})[p.functionCall.name]+(out.enlace?' '+out.enlace:'')});
+        if(['crear_cotizacion','guardar_producto','crear_cliente','registrar_movimiento','registrar_pago_proveedor'].includes(p.functionCall.name)&&out.ok)CHAT.ui.push({r:'t',t:'✔ '+({crear_cotizacion:'Cotización N° '+out.numero+' creada (borrador)',guardar_producto:'Producto '+out.accion+': '+out.nombre,crear_cliente:'Cliente '+out.accion+': '+out.nombre,registrar_pago_proveedor:'Pago a '+out.proveedor+': '+money(out.total)+(out.echeq?' (transferencia '+money(out.transferencia)+' + eCheq '+money(out.echeq)+', '+out.echeq_estado+')':''),registrar_movimiento:(out.tipo==='ingreso'?'Cobro':'Pago')+' registrado: bruto '+money(out.bruto)+(out.cargo?' · cargo '+money(out.cargo)+' · neto '+money(out.neto):'')})[p.functionCall.name]+(out.enlace?' '+out.enlace:'')});
         resp.push({functionResponse:{name:p.functionCall.name,response:{result:out}}})}
       CHAT.contents.push({role:'user',parts:resp});chatPaint();
     }
