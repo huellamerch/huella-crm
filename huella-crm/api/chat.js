@@ -35,16 +35,17 @@ module.exports = async (req, res) => {
       tools: tools && tools.length ? [{ functionDeclarations: tools }] : undefined,
       generationConfig: { temperature: 0.3 }
     };
-    const models = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
-    let busy = false, quota = false, detail = '';
+    const models = process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+    let busy = false, quota = false, detail = ''; const tried = []; const t0 = Date.now();
     for (const m of models) {
       let r, j = {};
       try {
         r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GKEY }, body: JSON.stringify(payload), signal: AbortSignal.timeout(8000)
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GKEY }, body: JSON.stringify(payload), signal: AbortSignal.timeout(Math.max(3000, Math.min(14000, 26000 - (Date.now() - t0))))
         });
         j = await r.json().catch(() => ({}));
-      } catch (e) { busy = true; continue; }
+      } catch (e) { busy = true; tried.push([m, 'timeout', Date.now() - t0]); continue; }
+      tried.push([m, r.status, Date.now() - t0]);
       if (r.ok) return res.status(200).json({ content: j.candidates && j.candidates[0] && j.candidates[0].content || null, finish: j.candidates && j.candidates[0] && j.candidates[0].finishReason || null, model: m });
       if (r.status === 400 && /API key/i.test(JSON.stringify(j))) return res.status(502).json({ error: 'gemini_key' });
       if (r.status === 429) { quota = true; continue; }
@@ -52,8 +53,8 @@ module.exports = async (req, res) => {
       if (r.status === 404) continue;
       detail = (j.error && j.error.message || '').slice(0, 200);
     }
-    if (busy) return res.status(503).json({ error: 'saturado' });
-    if (quota) return res.status(429).json({ error: 'cuota' });
+    if (busy) return res.status(503).json({ error: 'saturado', tried });
+    if (quota) return res.status(429).json({ error: 'cuota', tried });
     if (detail) return res.status(502).json({ error: 'gemini', detail });
     return res.status(502).json({ error: 'modelo', detail: 'ningún modelo disponible' });
   } catch (e) {
