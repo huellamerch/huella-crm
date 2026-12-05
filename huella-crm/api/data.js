@@ -35,6 +35,21 @@ module.exports = async (req, res) => {
       return res.status(401).json({ error: 'clave' });
     }
 
+    const adj = req.query && req.query.adj;
+    if (adj) {                                           // comprobantes (archivos) - una clave por archivo
+      if (!/^[a-z0-9]{4,40}$/i.test(String(adj))) return res.status(400).json({ error: 'id' });
+      const k = 'huella:crm:adj:' + adj;
+      if (req.method === 'GET') { const v = await redis(['GET', k]); return v ? res.status(200).json(JSON.parse(v)) : res.status(404).json({ error: 'no_existe' }); }
+      if (req.method === 'PUT') {
+        const d = body.data;
+        if (typeof d !== 'string' || !/^data:(image\/[a-z+.-]+|application\/pdf);base64,/.test(d) || d.length > 700000) return res.status(400).json({ error: 'archivo' });
+        await redis(['SET', k, JSON.stringify({ nombre: String(body.nombre || '').slice(0, 120), tipo: String(body.tipo || ''), data: d })]);
+        return res.status(200).json({ ok: true });
+      }
+      if (req.method === 'DELETE') { await redis(['DEL', k]); return res.status(200).json({ ok: true }); }
+      return res.status(405).json({ error: 'metodo' });
+    }
+
     const cur = await redis(['GET', K_DATA]);
     const curObj = cur ? JSON.parse(cur) : null;
 
