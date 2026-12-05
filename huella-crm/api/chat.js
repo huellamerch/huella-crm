@@ -13,7 +13,7 @@ async function storedAuth() {
 }
 
 
-let MODEL_CACHE = null;
+let MODEL_CACHE = null; const COOL = {};
 async function pickModels() {
   if (process.env.GEMINI_MODEL) return [process.env.GEMINI_MODEL];
   if (MODEL_CACHE && Date.now() - MODEL_CACHE.t < 3600e3) return MODEL_CACHE.list;
@@ -25,8 +25,8 @@ async function pickModels() {
       .filter(n => /^gemini-[\d.]+-flash(-lite)?(-preview(-[\d-]+)?|-\d+)?$|^gemini-flash(-lite)?-latest$/.test(n) && !/image|tts|live|audio|thinking|exp/.test(n));
     const ver = n => parseFloat((n.match(/gemini-([\d.]+)/) || [0, 0])[1]) || 0;
     const lite = n => /lite/.test(n) ? 1 : 0;
-    ok.sort((a, b) => ver(b) - ver(a) || lite(b) - lite(a));       // más nuevo primero; a igual versión, lite (más rápido) primero
-    list = ok.slice(0, 4);
+    ok.sort((a, b) => lite(b) - lite(a) || ver(b) - ver(a));       // lite primero (más rápidos y con más cuota gratis), luego el más nuevo
+    list = ok.slice(0, 5);
   } catch (e) {}
   if (!list.length) list = ['gemini-flash-latest'];
   MODEL_CACHE = { t: Date.now(), list };
@@ -57,7 +57,8 @@ module.exports = async (req, res) => {
       tools: tools && tools.length ? [{ functionDeclarations: tools }] : undefined,
       generationConfig: { temperature: 0.3 }
     };
-    const models = await pickModels();
+    const models = (await pickModels()).filter(m => !(COOL[m] > Date.now())).concat([]);
+    if (!models.length) { for (const k in COOL) delete COOL[k]; models.push(...await pickModels()); }
     let busy = false, quota = false, detail = ''; const tried = []; const t0 = Date.now();
     for (const m of models) {
       for (const thinking of [true, false]) {
@@ -68,15 +69,15 @@ module.exports = async (req, res) => {
         let r, j = {};
         try {
           r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GKEY }, body: JSON.stringify({ ...payload, generationConfig: gc }), signal: AbortSignal.timeout(Math.min(left, 15000))
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GKEY }, body: JSON.stringify({ ...payload, generationConfig: gc }), signal: AbortSignal.timeout(Math.min(left, 8000))
           });
           j = await r.json().catch(() => ({}));
-        } catch (e) { busy = true; tried.push([m, thinking, 'timeout', Date.now() - t0]); break; }
+        } catch (e) { busy = true; tried.push([m, thinking, 'timeout', Date.now() - t0]); COOL[m] = Date.now() + 30e3; break; }
         tried.push([m, thinking, r.status, Date.now() - t0]);
         if (r.ok) return res.status(200).json({ content: j.candidates && j.candidates[0] && j.candidates[0].content || null, finish: j.candidates && j.candidates[0] && j.candidates[0].finishReason || null, model: m });
         if (r.status === 400 && /API key/i.test(JSON.stringify(j))) return res.status(502).json({ error: 'gemini_key' });
         if (r.status === 400 && thinking) continue;          // ese modelo no acepta thinkingConfig: reintento sin eso
-        if (r.status === 429) { quota = true; break; }
+        if (r.status === 429) { quota = true; COOL[m] = Date.now() + 5 * 60e3; break; }
         if (r.status >= 500) { busy = true; break; }
         if (r.status !== 404) detail = (j.error && j.error.message || '').slice(0, 200);
         break;
