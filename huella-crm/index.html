@@ -80,6 +80,7 @@ dialog{border:0;border-radius:14px;padding:0;max-width:640px;width:calc(100% - 2
     <a class="nav" href="#/cotizaciones" data-n="cotizaciones">Cotizaciones</a>
     <a class="nav" href="#/productos" data-n="productos">Productos y márgenes</a>
     <a class="nav" href="#/proveedores" data-n="proveedores">Proveedores</a>
+    <a class="nav" href="#/socios" data-n="socios">Socios</a>
     <a class="nav" href="#/conciliacion" data-n="conciliacion">Conciliación</a>
     <a class="nav" href="#/agenda" data-n="agenda">Cobros y pagos</a>
     <a class="nav" href="#/asistente" data-n="asistente">Asistente IA</a>
@@ -264,7 +265,7 @@ V.cotizaciones=()=>`<div class="hd"><div><h1>Cotizaciones</h1><div class="sub">$
 
 /* ---- Cotización: editor ---- */
 function newQuote(cid){
-  return{id:uid(),_new:true,numero:S.config.proxNumero,fecha:today(),validez:S.config.validezDias,clienteId:cid||'',modo:'suma',mostrarTotal:true,envioIncluido:true,envioCosto:0,estado:'borrador',entrega:'',notas:'',condiciones:S.config.condiciones,items:[]};
+  return{id:uid(),_new:true,numero:S.config.proxNumero,fecha:today(),validez:S.config.validezDias,clienteId:cid||'',modo:'suma',mostrarTotal:true,envioIncluido:true,envioCosto:0,estado:'borrador',vendedor:'joaco',entrega:'',notas:'',condiciones:S.config.condiciones,items:[]};
 }
 function blankItem(){return{productoId:'',nombre:'',desc:'',cant:1,costo:0,precio:0,elegido:false}}
 function itemsHtml(){
@@ -298,6 +299,7 @@ V.cotizacion=(id,query)=>{
    <div class="card"><h3>Datos</h3><div class="fgrid">
     <label class="f"><span>Cliente</span><div class="row" style="flex-wrap:nowrap"><select data-q="clienteId"><option value="">— elegir —</option>${S.clientes.map(c=>`<option value="${c.id}"${c.id===draft.clienteId?' selected':''}>${esc(c.nombre)}</option>`).join('')}</select><button class="btn sm ghost" type="button" data-act="newcli2">+</button></div></label>
     <label class="f"><span>Estado</span><select data-q="estado">${Q_ESTADOS.map(([k,l])=>`<option value="${k}"${k===draft.estado?' selected':''}>${l}</option>`).join('')}</select></label>
+    <label class="f"><span>Vendió</span><select data-q="vendedor">${socOnly().map(([k,l])=>`<option value="${k}"${(draft.vendedor||'joaco')===k?' selected':''}>${esc(l)}</option>`).join('')}</select></label>
     <label class="f"><span>Fecha</span><input type="date" data-q="fecha" value="${draft.fecha}"></label>
     <label class="f"><span>Validez (días) · vence <b id="vhasta"></b></span><input type="number" data-q="validez" min="1" value="${draft.validez}"></label>
     <label class="f"><span>Tipo de presupuesto</span><select data-q="modo"><option value="suma"${draft.modo==='suma'?' selected':''}>Suma de ítems (un solo pedido)</option><option value="alternativas"${draft.modo==='alternativas'?' selected':''}>Opciones alternativas (el cliente elige una)</option></select></label>
@@ -399,7 +401,8 @@ function ventaRapida(){
   d.innerHTML=`<form class="dform"><h3>⚡ Venta rápida</h3>
    <div class="fgrid"><label class="f"><span>Cliente</span><select name="cli"><option value="">— sin cliente / consumidor final —</option>${S.clientes.map(c=>`<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select></label>
    <label class="f"><span>…o cliente nuevo</span><input name="clin" placeholder="Nombre"></label>
-   <label class="f"><span>Fecha</span><input type="date" name="fecha" value="${today()}" required></label></div>
+   <label class="f"><span>Fecha</span><input type="date" name="fecha" value="${today()}" required></label>
+   <label class="f"><span>Vendió</span><select name="vend">${socOnly().map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select></label></div>
    <div style="margin:10px 0 4px"><b>Artículos</b></div><div id="vritems">${blk()}</div>
    <button type="button" class="btn ghost" id="vradd" style="margin-bottom:10px">+ Agregar otro artículo</button>
    <div id="vrsum" style="background:#f5f1e6;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:10px"></div>
@@ -407,12 +410,13 @@ function ventaRapida(){
    <label class="f" data-fk="monto"><span>Monto cobrado</span><input type="number" step="any" name="monto"></label>
    <label class="f" data-fk="medio"><span>Medio</span><select name="medio"><option value="transferencia">Transferencia</option><option value="efectivo">Efectivo</option><option value="mercadopago">Mercado Pago</option><option value="tarjeta">Tarjeta</option><option value="echeq">eCheq</option><option value="otro">Otro</option></select></label>
    <label class="f" data-fk="cargo"><span>Cargo / comisión (si hubo)</span><input type="number" step="any" name="cargo"></label>
+   <label class="f" data-fk="pg"><span>El cobro entró en</span><select name="pg">${socOpts('Caja de la empresa').map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
    <label class="f full"><input type="checkbox" name="fac"> Facturada</label><label class="f" data-fk="facn" style="display:none"><span>N° de factura</span><input name="facn"></label></div>
    <div class="fact"><button type="button" class="btn ghost" data-act="dlgclose">Cancelar</button><button class="btn">Guardar venta</button></div></form>`;
   const g=k=>d.querySelector(`[name="${k}"]`),rowf=k=>d.querySelector(`[data-fk="${k}"]`),box=d.querySelector('#vritems');
   const items=()=>[...box.querySelectorAll('.vrb')].map(b=>({productoId:b.querySelector('.p').value,nombre:b.querySelector('.n').value.trim(),cant:+b.querySelector('.c').value||0,precio:+b.querySelector('.v').value||0,costo:+b.querySelector('.k').value||0})).filter(x=>x.cant>0&&x.precio>0&&x.nombre);
   const tot=()=>{const L=items();return{L,venta:r2(L.reduce((a,i)=>a+i.cant*i.precio,0)),costo:r2(L.reduce((a,i)=>a+i.cant*i.costo,0))}};
-  const upd=()=>{const t=tot(),cm=g('cob').value;rowf('monto').style.display=cm==='parcial'?'':'none';rowf('medio').style.display=cm==='no'?'none':'';rowf('cargo').style.display=cm==='no'?'none':'';
+  const upd=()=>{const t=tot(),cm=g('cob').value;rowf('monto').style.display=cm==='parcial'?'':'none';rowf('medio').style.display=cm==='no'?'none':'';rowf('cargo').style.display=cm==='no'?'none':'';rowf('pg').style.display=cm==='no'?'none':'';
     if(cm==='total')g('monto').value=t.venta||'';
     const mg=t.venta-t.costo-(+g('cargo').value||0);d.querySelector('#vrsum').innerHTML=`Venta <b>${money(t.venta)}</b> · costo ${money(t.costo)} · margen <b>${money(mg)}</b>${t.venta?' ('+pct(mg/t.venta*100)+')':''}`;rowf('facn').style.display=g('fac').checked?'':'none'};
   d.querySelector('#vradd').onclick=()=>{box.insertAdjacentHTML('beforeend',blk());upd()};
@@ -424,11 +428,11 @@ function ventaRapida(){
     if(cm==='parcial'&&!(cobro>0)){alert('Poné el monto cobrado.');return}
     let cid=g('cli').value;const cn=g('clin').value.trim();
     if(!cid&&cn){const ex=findCli(cn)[0];if(ex&&norm(ex.nombre)===norm(cn))cid=ex.id;else{const c={id:uid(),nombre:cn,empresa:'',cuit:'',tel:'',email:'',estado:'ganado',origen:'venta rápida',proximoContacto:'',notas:'',historial:[],creado:today()};S.clientes.push(c);cid=c.id}}
-    const q={...newQuote(cid),fecha:g('fecha').value,estado:'aceptada',notas:'Venta rápida',items:t.L.map(i=>({productoId:i.productoId,nombre:i.nombre,desc:'',cant:i.cant,costo:i.costo,precio:i.precio,elegido:false})),facturado:g('fac').checked,facturaNro:g('facn').value,facturaFecha:g('fac').checked?g('fecha').value:''};
+    const q={...newQuote(cid),fecha:g('fecha').value,estado:'aceptada',vendedor:g('vend').value,notas:'Venta rápida',items:t.L.map(i=>({productoId:i.productoId,nombre:i.nombre,desc:'',cant:i.cant,costo:i.costo,precio:i.precio,elegido:false})),facturado:g('fac').checked,facturaNro:g('facn').value,facturaFecha:g('fac').checked?g('fecha').value:''};
     delete q._new;q.numero=S.config.proxNumero++;S.cotizaciones.push(q);
     if(cid){addHist(cid,`Venta rápida N° ${q.numero}: ${t.L.map(i=>i.cant+' '+i.nombre).join(', ')} · ${money(t.venta)}.`);const c=cli(cid);if(c)c.estado='ganado'}
     save();
-    if(cobro>0)saveMov({tipo:'ingreso',fecha:g('fecha').value,monto:cobro,cargo:+g('cargo').value||0,cargoNota:+g('cargo').value?g('medio').value:'',medio:g('medio').value,chequeNro:'',chequeFecha:'',chequeEstado:g('medio').value==='echeq'?'pendiente':'',concepto:`Venta N° ${q.numero} ${(cli(cid)||{}).nombre||''}`.trim(),cotizacionId:q.id,proveedor:'',conciliado:false});
+    if(cobro>0)saveMov({tipo:'ingreso',fecha:g('fecha').value,monto:cobro,cargo:+g('cargo').value||0,cargoNota:+g('cargo').value?g('medio').value:'',medio:g('medio').value,chequeNro:'',chequeFecha:'',chequeEstado:g('medio').value==='echeq'?'pendiente':'',concepto:`Venta N° ${q.numero} ${(cli(cid)||{}).nombre||''}`.trim(),cotizacionId:q.id,proveedor:'',pagadoPor:g('pg').value,conciliado:false});
     d.close();toast('Venta N° '+q.numero+' guardada');location.hash='#/cotizaciones/'+q.id;render()};
   upd();d.showModal();
 }
@@ -445,11 +449,13 @@ function compraGasto(){
    <label class="f full"><span>…o proveedor nuevo (opcional)</span><input name="provn"></label>
    <label class="f" data-fk="cli"><span>Muestra para el cliente</span><select name="cli"><option value="">— ninguno —</option>${S.clientes.map(c=>`<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select></label>
    <label class="f" data-fk="cot"><span>Cotización relacionada (opcional)</span><select name="cot"><option value="">— ninguna —</option>${S.cotizaciones.map(q=>`<option value="${q.id}">N° ${q.numero} · ${esc(cli(q.clienteId)?.nombre||'—')}</option>`).join('')}</select></label>
+   <label class="f"><span>Quién pagó</span><select name="pg">${socOpts('La empresa (caja común)').map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
+   <label class="f" data-fk="para"><span>Uso personal de</span><select name="para">${socOnly().map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
    <label class="f full"><span>Comprobante / ticket (foto o PDF, opcional)</span><input type="file" name="arch" accept="image/*,application/pdf"></label></div>
    <div class="mut" style="font-size:12px;margin:6px 0" id="cgnote"></div>
    <div class="fact"><button type="button" class="btn ghost" data-act="dlgclose">Cancelar</button><button class="btn">Guardar gasto</button></div></form>`;
   const g=k=>d.querySelector(`[name="${k}"]`),rowf=k=>d.querySelector(`[data-fk="${k}"]`);
-  const upd=()=>{const c=g('cat').value;rowf('cli').style.display=c==='muestra'?'':'none';rowf('cot').style.display=['muestra','reventa'].includes(c)?'':'none';
+  const upd=()=>{const c=g('cat').value;rowf('cli').style.display=c==='muestra'?'':'none';rowf('para').style.display=c==='personal'?'':'none';rowf('cot').style.display=['muestra','reventa'].includes(c)?'':'none';
     d.querySelector('#cgnote').textContent={personal:'Se registra como retiro tuyo: no se mezcla con los costos de ninguna venta.',muestra:'Las muestras quedan registradas como gasto comercial; si la relacionás con una cotización, suma a su costo real.',negocio:'Gasto de la empresa, sin vincular a una venta.',reventa:'Mercadería que vas a vender; podés relacionarla con una cotización.',otro:''}[c]||''};
   g('cat').addEventListener('change',upd);upd();
   d.querySelector('form').onsubmit=async e=>{e.preventDefault();
@@ -457,13 +463,13 @@ function compraGasto(){
     const prov=g('provn').value.trim()?ensureProv(g('provn').value):(g('prov').value?ensureProv(g('prov').value):'');
     const c=g('cat').value;let meta=null;const f=g('arch').files[0];if(f){meta=await guardarAdjunto(f,'gasto')}
     const cot=['muestra','reventa'].includes(c)?g('cot').value:'';
-    const m={id:uid(),origen:'compra',tipo:'egreso',categoria:c,fecha:g('fecha').value,monto,cargo:0,cargoNota:'',medio:g('medio').value,chequeNro:'',chequeFecha:'',chequeEstado:'',concepto:g('concepto').value.trim(),cotizacionId:cot,clienteId:c==='muestra'?g('cli').value:(S.cotizaciones.find(x=>x.id===cot)||{}).clienteId||'',proveedor:prov,conciliado:false};
+    const m={id:uid(),origen:'compra',tipo:'egreso',categoria:c,fecha:g('fecha').value,monto,cargo:0,cargoNota:'',medio:g('medio').value,chequeNro:'',chequeFecha:'',chequeEstado:'',concepto:g('concepto').value.trim(),cotizacionId:cot,clienteId:c==='muestra'?g('cli').value:(S.cotizaciones.find(x=>x.id===cot)||{}).clienteId||'',proveedor:prov,pagadoPor:g('pg').value,paraSocio:c==='personal'?g('para').value:'',conciliado:false};
     if(meta)m.adj=[meta];
     S.movimientos.push(m);if(c==='muestra'&&m.clienteId)addHist(m.clienteId,`Muestra: ${m.concepto} · ${money(monto)}.`);
     save();d.close();toast('Gasto registrado: '+money(monto));render()};
   d.showModal();
 }
-function movFields(){return[{k:'tipo',label:'Tipo',type:'select',options:[['ingreso','Ingreso (cobro)'],['egreso','Egreso (pago)']]},{k:'pagoTipo',label:'Tipo de pago',type:'select',options:[['total','Pago total (saldo de la cotización)'],['parcial','Pago parcial (seña / cuotas / varios medios)']]},{k:'fecha',label:'Fecha',type:'date',required:true},{k:'monto',label:'Monto bruto (ARS) — lo que pagó el cliente',type:'number',step:'any',required:true},{k:'cargo',label:'Cargo / comisión / impuestos retenidos (ARS) — opcional',type:'number',step:'any'},{k:'cargoNota',label:'Detalle del cargo (ej: Mercado Pago, tarjeta de crédito)'},{k:'medio',label:'Medio',type:'select',options:[['transferencia','Transferencia'],['mercadopago','Mercado Pago'],['tarjeta','Tarjeta de crédito/débito'],['echeq','eCheq'],['efectivo','Efectivo'],['otro','Otro']]},{k:'medio2',label:'2º medio de pago',type:'select',options:[['','— ninguno —'],...([['transferencia','Transferencia'],['mercadopago','Mercado Pago'],['tarjeta','Tarjeta de crédito/débito'],['echeq','eCheq'],['efectivo','Efectivo'],['otro','Otro']])]},{k:'monto2',label:'Monto con el 2º medio (ARS)',type:'number',step:'any'},{k:'medio3',label:'3º medio de pago',type:'select',options:[['','— ninguno —'],...([['transferencia','Transferencia'],['mercadopago','Mercado Pago'],['tarjeta','Tarjeta de crédito/débito'],['echeq','eCheq'],['efectivo','Efectivo'],['otro','Otro']])]},{k:'monto3',label:'Monto con el 3º medio (ARS)',type:'number',step:'any'},{k:'chequeNro',label:'N° de eCheq (solo si el medio es eCheq)'},{k:'chequeFecha',label:'Fecha de débito/acreditación del eCheq',type:'date'},{k:'chequeEstado',label:'Estado del eCheq',type:'select',options:[['','— no aplica —'],['pendiente','Pendiente (todavía no se debitó/acreditó)'],['acreditado','Ya debitado/acreditado']]},{k:'concepto',label:'Concepto',full:true,required:true},{k:'categoria',label:'Categoría del gasto (si es egreso)',type:'select',options:[['','— sin categoría —'],...CAT_GASTO]},{k:'cotizacionId',label:'Cotización relacionada',type:'select',options:[['','— ninguna —'],...S.cotizaciones.map(q=>[q.id,`N° ${q.numero} · ${cli(q.clienteId)?.nombre||'—'}`])]},{k:'proveedor',label:'Proveedor (si es egreso)',type:'select',options:provOpts()},{k:'proveedor_nuevo',label:'…o proveedor nuevo (se crea su ficha)'},{k:'conciliado',label:'Ya conciliado con el banco',type:'checkbox',full:true}]}
+function movFields(){return[{k:'tipo',label:'Tipo',type:'select',options:[['ingreso','Ingreso (cobro)'],['egreso','Egreso (pago)']]},{k:'pagoTipo',label:'Tipo de pago',type:'select',options:[['total','Pago total (saldo de la cotización)'],['parcial','Pago parcial (seña / cuotas / varios medios)']]},{k:'fecha',label:'Fecha',type:'date',required:true},{k:'monto',label:'Monto bruto (ARS) — lo que pagó el cliente',type:'number',step:'any',required:true},{k:'cargo',label:'Cargo / comisión / impuestos retenidos (ARS) — opcional',type:'number',step:'any'},{k:'cargoNota',label:'Detalle del cargo (ej: Mercado Pago, tarjeta de crédito)'},{k:'medio',label:'Medio',type:'select',options:[['transferencia','Transferencia'],['mercadopago','Mercado Pago'],['tarjeta','Tarjeta de crédito/débito'],['echeq','eCheq'],['efectivo','Efectivo'],['otro','Otro']]},{k:'medio2',label:'2º medio de pago',type:'select',options:[['','— ninguno —'],...([['transferencia','Transferencia'],['mercadopago','Mercado Pago'],['tarjeta','Tarjeta de crédito/débito'],['echeq','eCheq'],['efectivo','Efectivo'],['otro','Otro']])]},{k:'monto2',label:'Monto con el 2º medio (ARS)',type:'number',step:'any'},{k:'medio3',label:'3º medio de pago',type:'select',options:[['','— ninguno —'],...([['transferencia','Transferencia'],['mercadopago','Mercado Pago'],['tarjeta','Tarjeta de crédito/débito'],['echeq','eCheq'],['efectivo','Efectivo'],['otro','Otro']])]},{k:'monto3',label:'Monto con el 3º medio (ARS)',type:'number',step:'any'},{k:'chequeNro',label:'N° de eCheq (solo si el medio es eCheq)'},{k:'chequeFecha',label:'Fecha de débito/acreditación del eCheq',type:'date'},{k:'chequeEstado',label:'Estado del eCheq',type:'select',options:[['','— no aplica —'],['pendiente','Pendiente (todavía no se debitó/acreditó)'],['acreditado','Ya debitado/acreditado']]},{k:'concepto',label:'Concepto',full:true,required:true},{k:'categoria',label:'Categoría del gasto (si es egreso)',type:'select',options:[['','— sin categoría —'],...CAT_GASTO]},{k:'pagadoPor',label:'Quién pagó / en cuenta de quién entró',type:'select',options:socOpts()},{k:'paraSocio',label:'Si es uso personal: de quién',type:'select',options:socOnly()},{k:'cotizacionId',label:'Cotización relacionada',type:'select',options:[['','— ninguna —'],...S.cotizaciones.map(q=>[q.id,`N° ${q.numero} · ${cli(q.clienteId)?.nombre||'—'}`])]},{k:'proveedor',label:'Proveedor (si es egreso)',type:'select',options:provOpts()},{k:'proveedor_nuevo',label:'…o proveedor nuevo (se crea su ficha)'},{k:'conciliado',label:'Ya conciliado con el banco',type:'checkbox',full:true}]}
 
 const MOV_EXTRA=['pagoTipo','medio2','monto2','medio3','monto3'];
 function movSetup(fixedQ,isNew){return d=>{
@@ -503,6 +509,48 @@ function saveMov(v,id){
   save();render();
 }
 
+
+/* =====================  socios: reintegros y reparto de ganancias  ===================== */
+const SOC=()=>{const c=S.config.socios||(S.config.socios={a:'Joaquín',b:'Pablo',repJ:{joaco:60,pablo:50},gen:50,deducir:true});return c};
+const SOCIOS=['joaco','pablo'];
+const socN=id=>id==='pablo'?SOC().b:id==='joaco'?SOC().a:'Empresa';
+const socOpts=(vacio)=>[['',vacio||'Empresa (caja común)'],['joaco',socN('joaco')],['pablo',socN('pablo')]];
+const socOnly=()=>[['joaco',socN('joaco')],['pablo',socN('pablo')]];
+const SOC_TIPOS=[['devolucion','Devolución de gastos (se le devolvió plata que puso)'],['aporte','Aporte (puso plata en la empresa)'],['retiro','Retiro de ganancias']];
+function socCalc(){
+  const c=SOC(),z=()=>({gastos:0,cobros:0,pers:0,dev:0,apo:0,ret:0,gan:0,rein:0,pend:0,total:0}),r={joaco:z(),pablo:z(),G:0,ventas:[]};
+  S.cotizaciones.filter(q=>['aceptada','cerrada'].includes(q.estado)).forEach(q=>{const t=qTot(q);if(!(t.venta>0))return;
+    const cost=Math.max(t.real,t.costo),base=t.venta-cost-t.cargos,frac=Math.min(1,cobrado(q.id)/t.venta),real=base*frac,v=q.vendedor||'joaco',pj=+((c.repJ||{})[v]);
+    const gj=real*(isNaN(pj)?50:pj)/100;r.joaco.gan+=gj;r.pablo.gan+=real-gj;r.ventas.push({q,v,base,real,gj,gp:real-gj,frac})});
+  S.movimientos.forEach(m=>{if(m.tipo==='egreso'&&!m.cotizacionId&&['negocio','muestra','otro'].includes(m.categoria))r.G+=m.monto});
+  if(c.deducir){const gj=r.G*c.gen/100;r.joaco.gan-=gj;r.pablo.gan-=r.G-gj}
+  S.movimientos.forEach(m=>{const s=m.pagadoPor||'';
+    if(m.tipo==='egreso'){if(m.categoria==='personal'){if(!s)r[m.paraSocio||'joaco'].pers+=m.monto}else if(s)r[s].gastos+=m.monto}
+    else if(m.tipo==='ingreso'&&s)r[s].cobros+=netoMov(m)});
+  (S.socMovs||[]).forEach(x=>{const q=r[x.socio];if(!q)return;if(x.tipo==='devolucion')q.dev+=x.monto;else if(x.tipo==='aporte')q.apo+=x.monto;else if(x.tipo==='retiro')q.ret+=x.monto;
+    if(x.pagaSocio&&x.pagaSocio!==x.socio&&r[x.pagaSocio])r[x.pagaSocio].apo+=x.monto});
+  SOCIOS.forEach(k=>{const q=r[k];q.rein=q.gastos+q.apo-q.cobros-q.pers-q.dev;q.pend=q.gan-q.ret;q.total=q.rein+q.pend});
+  return r;
+}
+const signM=n=>(n<-0.5?'−':'')+money(Math.abs(n));
+V.socios=()=>{
+  const r=socCalc(),c=SOC();
+  const card=k=>{const q=r[k];return `<div class="card"><h3>${esc(socN(k))}</h3>
+   <div class="mut" style="font-size:12px">Reintegros (gastos de la empresa)</div>
+   <table style="width:100%;font-size:13px"><tr><td>Gastos que pagó de su bolsillo</td><td class="r">${money(q.gastos)}</td></tr>${q.apo?`<tr><td>Aportes / plata que puso</td><td class="r">${money(q.apo)}</td></tr>`:''}${q.cobros?`<tr><td>Cobros que entraron en su cuenta</td><td class="r">−${money(q.cobros)}</td></tr>`:''}${q.pers?`<tr><td>Gastos personales pagados por la empresa</td><td class="r">−${money(q.pers)}</td></tr>`:''}${q.dev?`<tr><td>Ya devuelto</td><td class="r">−${money(q.dev)}</td></tr>`:''}<tr><td><b>${q.rein>=0?'La empresa le debe':'Él le debe a la empresa'}</b></td><td class="r"><b>${money(Math.abs(q.rein))}</b></td></tr></table>
+   <div class="mut" style="font-size:12px;margin-top:10px">Ganancias</div>
+   <table style="width:100%;font-size:13px"><tr><td>Le corresponde (de ventas cobradas)</td><td class="r">${signM(q.gan)}</td></tr>${q.ret?`<tr><td>Ya retirado</td><td class="r">−${money(q.ret)}</td></tr>`:''}<tr><td><b>Ganancia pendiente de retirar</b></td><td class="r"><b>${signM(q.pend)}</b></td></tr></table>
+   <hr style="border:0;border-top:1px solid #e7e5dc;margin:10px 0"><div class="row" style="justify-content:space-between"><b>Total a favor de ${esc(socN(k))}</b><b class="${q.total<0?'neg':'pos'}" style="font-size:18px">${signM(q.total)}</b></div></div>`};
+  const mv=[...S.movimientos].sort((a,b)=>b.fecha.localeCompare(a.fecha)).slice(0,40);
+  const sm=(S.socMovs||[]).slice().sort((a,b)=>b.fecha.localeCompare(a.fecha));
+  return `<div class="hd"><div><h1>Socios</h1><div class="sub">${esc(c.a)} y ${esc(c.b)} · reintegros y reparto de ganancias</div></div><div class="row"><button class="btn cobre" data-act="newsocmov">+ Devolución / retiro</button><a class="btn ghost" href="#/config">Configurar reparto</a></div></div>
+  <div class="grid g2" style="margin-bottom:14px">${card('joaco')}${card('pablo')}</div>
+  <div class="card" style="margin-bottom:14px"><h3>Reparto por venta</h3><div class="mut" style="margin-bottom:8px">Ventas de ${esc(c.a)}: ${c.repJ.joaco}% para ${esc(c.a)} / ${100-c.repJ.joaco}% para ${esc(c.b)} · Ventas de ${esc(c.b)}: ${c.repJ.pablo}% / ${100-c.repJ.pablo}%.${c.deducir?` Gastos generales (${money(r.G)}) repartidos ${c.gen}/${100-c.gen}.`:''}</div>
+  ${r.ventas.length?`<div class="tw"><table><tr><th>N°</th><th>Cliente</th><th>Vendió</th><th class="r">Ganancia cobrada</th><th class="r">${esc(c.a)}</th><th class="r">${esc(c.b)}</th></tr>${r.ventas.sort((a,b)=>b.q.numero-a.q.numero).map(x=>`<tr><td><a href="#/cotizaciones/${x.q.id}">${x.q.numero}</a></td><td>${esc(cli(x.q.clienteId)?.nombre||'—')}</td><td>${esc(socN(x.v))}</td><td class="r">${money(x.real)}${x.frac<1?`<div class="mut" style="font-size:11px">cobrado ${Math.round(x.frac*100)}%</div>`:''}</td><td class="r">${money(x.gj)}</td><td class="r">${money(x.gp)}</td></tr>`).join('')}</table></div>`:'<div class="empty">Todavía no hay ventas aceptadas.</div>'}</div>
+  <div class="grid g2"><div class="card"><h3>¿Quién pagó o cobró cada movimiento?</h3><div class="mut" style="margin-bottom:8px">Si lo pagó o lo cobró uno de ustedes y no la empresa, marcalo acá (últimos 40).</div><div class="tw"><table>${mv.map(m=>`<tr><td>${fmtD(m.fecha)}</td><td>${esc(m.concepto)}${m.categoria==='personal'?` <span class="mut">(personal de ${esc(socN(m.paraSocio||'joaco'))})</span>`:''}</td><td class="r ${m.tipo==='egreso'?'neg':'pos'}">${money(m.monto)}</td><td><select data-pg="${m.id}">${socOpts(m.tipo==='egreso'?'Empresa pagó':'Entró a la empresa').map(([k,l])=>`<option value="${k}"${(m.pagadoPor||'')===k?' selected':''}>${esc(m.tipo==='egreso'&&k?'Pagó '+l:m.tipo==='ingreso'&&k?'Entró en cuenta de '+l:l)}</option>`).join('')}</select></td></tr>`).join('')}</table></div></div>
+  <div class="card"><h3>Devoluciones, aportes y retiros</h3>${sm.length?`<table>${sm.map(x=>`<tr><td>${fmtD(x.fecha)}</td><td>${esc(socN(x.socio))}<div class="mut" style="font-size:12px">${esc(lbl(SOC_TIPOS,x.tipo).split(' (')[0])}${x.pagaSocio?' · puso la plata '+esc(socN(x.pagaSocio)):''}${x.nota?' · '+esc(x.nota):''}</div></td><td class="r">${money(x.monto)}</td><td><button class="btn sm ghost" data-act="delsocmov" data-id="${x.id}">×</button></td></tr>`).join('')}</table>`:'<div class="empty">Sin movimientos entre socios.</div>'}</div></div>`;
+};
+
 /* ---- Configuración ---- */
 V.config=()=>{const e=S.config.empresa;return `<div class="hd"><div><h1>Configuración</h1><div class="sub">Datos que salen en los presupuestos y respaldo</div></div></div>
  <div class="grid g2"><div class="card"><h3>Empresa (encabezado del PDF)</h3><form id="cfgf" class="fgrid">${[['nombre','Razón social',1],['cuit','CUIT'],['wa','WhatsApp'],['domicilio','Domicilio',1],['ig','Instagram'],['mail','Email']].map(([k,l,f])=>`<label class="f ${f?'full':''}"><span>${l}</span><input name="${k}" value="${esc(e[k])}"></label>`).join('')}
@@ -512,7 +560,11 @@ V.config=()=>{const e=S.config.empresa;return `<div class="hd"><div><h1>Configur
   <div class="row"><button class="btn" data-act="export">Descargar respaldo (.json)</button><label class="btn ghost" style="margin:0">Restaurar respaldo<input type="file" id="impf" accept=".json" hidden></label></div>
   <div class="mut" style="margin:8px 0 14px">Último respaldo: ${S.lastBackup?fmtD(S.lastBackup):'nunca'}</div>
   <div class="row"><button class="btn ghost" data-act="csvq">Exportar cotizaciones (CSV)</button><button class="btn ghost" data-act="csvm">Exportar movimientos (CSV)</button></div>
-  <hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><button class="btn red" data-act="reset">Borrar todo y empezar de cero</button></div></div>`;};
+  <hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><button class="btn red" data-act="reset">Borrar todo y empezar de cero</button></div></div>
+ <div class="card" style="margin-top:14px"><h3>Socios y reparto de ganancias</h3><form id="sociof" class="fgrid"><label class="f"><span>Socio 1</span><input name="a" value="${esc(SOC().a)}"></label><label class="f"><span>Socio 2</span><input name="b" value="${esc(SOC().b)}"></label>
+  <label class="f"><span>Cuando vende ${esc(SOC().a)}: % para ${esc(SOC().a)}</span><input type="number" step="any" min="0" max="100" name="rj" value="${SOC().repJ.joaco}"></label><label class="f"><span>Cuando vende ${esc(SOC().b)}: % para ${esc(SOC().a)}</span><input type="number" step="any" min="0" max="100" name="rp" value="${SOC().repJ.pablo}"></label>
+  <label class="f"><span>Gastos generales: % que paga ${esc(SOC().a)}</span><input type="number" step="any" min="0" max="100" name="gen" value="${SOC().gen}"></label><label class="f"><input type="checkbox" name="ded"${SOC().deducir?' checked':''}> Descontar gastos generales (muestras, uso de la empresa) de las ganancias</label>
+  <div class="full"><button class="btn cobre">Guardar reparto</button></div></form></div>`;};
 
 /* =====================  impresión del presupuesto  ===================== */
 function quoteHTML(q){
@@ -731,7 +783,7 @@ function crearPagoProveedor(a){
   if(!a.proveedor)return{error:'Falta proveedor'};if(!(tm>0||em>0||ef>0))return{error:'Falta el monto del pago'};
   const q=a.cotizacion_numero?S.cotizaciones.find(x=>x.numero==a.cotizacion_numero):null;
   const g=uid(),f=a.fecha||today(),ec=a.echeq_fecha||'',pend=em>0&&ec&&ec>today();
-  const base={tipo:'egreso',proveedor:a.proveedor,cotizacionId:q?.id||q||(a.cotizacionId||''),grupoId:g,conciliado:false,cargo:0};
+  const base={tipo:'egreso',pagadoPor:a.pagadoPor||'',proveedor:a.proveedor,cotizacionId:q?.id||q||(a.cotizacionId||''),grupoId:g,conciliado:false,cargo:0};
   const lines=[];
   if(tm>0)lines.push({...base,fecha:f,monto:tm,medio:'transferencia',concepto:`${a.concepto||'Pago a '+a.proveedor} · transferencia`});
   if(em>0)lines.push({...base,fecha:f,monto:em,medio:'echeq',chequeNro:a.echeq_nro||'',chequeFecha:ec,chequeEstado:pend?'pendiente':'acreditado',concepto:`${a.concepto||'Pago a '+a.proveedor} · eCheq`});
@@ -747,8 +799,10 @@ function provResumen(){
 }
 const provCard=()=>{const m=provResumen(),k=Object.keys(m);if(!k.length)return'';
   return `<div class="card" style="margin-top:14px"><h3>Pagos a proveedores</h3><div class="tw"><table><tr><th>Proveedor</th><th class="r">Total</th><th class="r">Transferencia</th><th class="r">eCheq debitado</th><th class="r">eCheq pendiente</th></tr>${k.map(n=>{const r=m[n];return `<tr><td><b>${findProv(n)?`<a href="#/proveedores/${findProv(n).id}">${esc(n)}</a>`:esc(n)}</b></td><td class="r">${money(r.tot)}</td><td class="r">${money(r.tr+r.otro)}</td><td class="r">${money(r.ea)}</td><td class="r ${r.ep?'neg':''}">${r.ep?money(r.ep)+'<div class="mut" style="font-size:12px">débita '+fmtD(r.ef)+'</div>':'—'}</td></tr>`}).join('')}</table></div></div>`};
-const pagoProvFields=()=>[{k:'proveedor',label:'Proveedor',type:'select',options:provOpts()},{k:'proveedor_nuevo',label:'…o proveedor nuevo (se crea su ficha)'},{k:'concepto',label:'Concepto (ej: compra de mates)',full:true},{k:'cotizacionId',label:'Cotización relacionada (opcional)',type:'select',options:[['','— ninguna —'],...S.cotizaciones.map(q=>[q.id,`N° ${q.numero} · ${cli(q.clienteId)?.nombre||'—'}`])]},{k:'fecha',label:'Fecha del pago',type:'date',required:true},{k:'pagoTipo',label:'Tipo de pago',type:'select',options:[['total','Pago total (lo que falta pagar de la cotización)'],['parcial','Pago parcial (adelanto / cuotas)']]},{k:'transf_monto',label:'Parte por TRANSFERENCIA (ARS)',type:'number',step:'any'},{k:'echeq_monto',label:'Parte por eCHEQ (ARS)',type:'number',step:'any'},{k:'efectivo_monto',label:'Parte en EFECTIVO (ARS)',type:'number',step:'any'},{k:'echeq_nro',label:'N° de eCheq'},{k:'echeq_fecha',label:'Fecha de débito del eCheq',type:'date'}];
+const pagoProvFields=()=>[{k:'proveedor',label:'Proveedor',type:'select',options:provOpts()},{k:'proveedor_nuevo',label:'…o proveedor nuevo (se crea su ficha)'},{k:'concepto',label:'Concepto (ej: compra de mates)',full:true},{k:'pagadoPor',label:'Quién pagó',type:'select',options:socOpts()},{k:'cotizacionId',label:'Cotización relacionada (opcional)',type:'select',options:[['','— ninguna —'],...S.cotizaciones.map(q=>[q.id,`N° ${q.numero} · ${cli(q.clienteId)?.nombre||'—'}`])]},{k:'fecha',label:'Fecha del pago',type:'date',required:true},{k:'pagoTipo',label:'Tipo de pago',type:'select',options:[['total','Pago total (lo que falta pagar de la cotización)'],['parcial','Pago parcial (adelanto / cuotas)']]},{k:'transf_monto',label:'Parte por TRANSFERENCIA (ARS)',type:'number',step:'any'},{k:'echeq_monto',label:'Parte por eCHEQ (ARS)',type:'number',step:'any'},{k:'efectivo_monto',label:'Parte en EFECTIVO (ARS)',type:'number',step:'any'},{k:'echeq_nro',label:'N° de eCheq'},{k:'echeq_fecha',label:'Fecha de débito del eCheq',type:'date'}];
 Object.assign(A,{
+  newsocmov(){openForm({title:'Devolución / aporte / retiro',fields:[{k:'socio',label:'Socio',type:'select',options:socOnly()},{k:'tipo',label:'Qué es',type:'select',options:SOC_TIPOS,full:true},{k:'monto',label:'Monto (ARS)',type:'number',step:'any',required:true},{k:'fecha',label:'Fecha',type:'date',required:true},{k:'pagaSocio',label:'¿De quién salió la plata? (si no fue de la caja de la empresa)',type:'select',options:socOpts('Caja de la empresa'),full:true},{k:'nota',label:'Nota',full:true}],values:{tipo:'devolucion',fecha:today(),socio:'pablo'},onSave(v){if(!(v.monto>0)){alert('Poné el monto');return false}(S.socMovs=S.socMovs||[]).push({id:uid(),...v});save();render();toast('Registrado')}})},
+  delsocmov(el){if(confirm('¿Quitar este registro?')){S.socMovs=(S.socMovs||[]).filter(x=>x.id!==el.dataset.id);save();render()}},
   ventarapida(){ventaRapida()},
   compra(){compraGasto()},
   newprov(){openForm({title:'Nuevo proveedor',fields:PROV_FIELDS,values:{},onSave(v){if(findProv(v.nombre)&&provKey(findProv(v.nombre).nombre)===provKey(v.nombre)){alert('Ya existe un proveedor con ese nombre.');return false}PV().push({id:uid(),...v,creado:today()});save();render()}})},
@@ -910,7 +964,9 @@ V.asistente=()=>{const d=imp();return `<div class="hd"><div><h1>Asistente</h1><d
  <form id="chatf" style="display:flex;gap:8px;padding:10px;border-top:1px solid var(--line);align-items:center"><label title="Adjuntar imagen (lista de precios, captura)" style="cursor:pointer;font-size:20px">📎<input type="file" id="chatimg" accept="image/*" hidden></label><input id="chatin" autocomplete="off" placeholder="Escribí tu consulta…" style="flex:1;padding:11px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:16px"><button class="btn cobre">Enviar</button></form></div>`};
 A.setimp=()=>{S.config.imp={iva:+$('#imp_iva').value||0,iibb:+$('#imp_iibb').value||0,comision:+$('#imp_com').value||0};save();toast('Impuestos guardados')};
 A.chatclear=()=>{CHAT.contents=[];CHAT.ui=[];CHAT.img=null;render()};
-document.addEventListener('submit',e=>{if(e.target.id!=='chatf')return;e.preventDefault();const i=$('#chatin');const t=i.value.trim();i.value='';chatSend(t)});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset&&t.dataset.pg!==undefined&&t.tagName==='SELECT'){const m=S.movimientos.find(x=>x.id===t.dataset.pg);if(m){m.pagadoPor=t.value;if(m.categoria==='personal'&&!m.paraSocio)m.paraSocio='joaco';save();render()}}});
+document.addEventListener('submit',e=>{
+  if(e.target.id==='sociof'){e.preventDefault();const f=new FormData(e.target),cl=n=>Math.max(0,Math.min(100,parseFloat(n)||0));S.config.socios={a:f.get('a')||'Joaquín',b:f.get('b')||'Pablo',repJ:{joaco:cl(f.get('rj')),pablo:cl(f.get('rp'))},gen:cl(f.get('gen')),deducir:!!f.get('ded')};save();toast('Reparto guardado');render();return}if(e.target.id!=='chatf')return;e.preventDefault();const i=$('#chatin');const t=i.value.trim();i.value='';chatSend(t)});
 document.addEventListener('change',e=>{if(e.target.id!=='chatimg'||!e.target.files[0])return;const f=e.target.files[0];if(f.size>3e6){toast('La imagen supera 3 MB');e.target.value='';return}const r=new FileReader();r.onload=()=>{CHAT.img={type:f.type,data:String(r.result).split(',')[1]};toast('Imagen adjunta: '+f.name)};r.readAsDataURL(f)});
 
 /* =====================  enrutador y eventos  ===================== */
@@ -918,7 +974,7 @@ function render(){
   if(syncProvs())save();
   const raw=location.hash.replace(/^#\/?/,'')||'dashboard';
   const [path,query]=raw.split('?');const [sec,arg]=path.split('/');
-  const nav=['dashboard','clientes','cotizaciones','productos','conciliacion','proveedores','agenda','asistente','config'].includes(sec)?sec:'dashboard';
+  const nav=['dashboard','clientes','cotizaciones','productos','conciliacion','proveedores','socios','agenda','asistente','config'].includes(sec)?sec:'dashboard';
   $$('.side a.nav').forEach(a=>a.classList.toggle('on',a.dataset.n===nav));
   const m=$('#main');
   if(sec==='clientes'&&arg)m.innerHTML=V.cliente(arg);
