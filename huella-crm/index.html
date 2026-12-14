@@ -1135,12 +1135,12 @@ const SPACES=[
  {id:'ventas',ico:'🧾',nm:'Ventas',tabs:[['cotizaciones','Cotizaciones'],['clientes','Clientes'],['productos','Productos']]},
  {id:'plata',ico:'💰',nm:'Plata',tabs:[['agenda','Pendientes'],['conciliacion','Movimientos'],['proveedores','Proveedores'],['prestamos','Préstamos']]},
  {id:'socios',ico:'🤝',nm:'Socios',tabs:[['socios','Socios']]},
- {id:'mas',ico:'⚙️',nm:'Más',tabs:[['asistente','Asistente IA'],['config','Ajustes']]}];
+ {id:'mas',ico:'⚙️',nm:'Ajustes',tabs:[['config','Ajustes']]}];
 const spaceOf=sec=>SPACES.find(x=>x.tabs.some(t=>t[0]===sec))||SPACES[0];
 function shellHtml(sec,nAl){
   const sp=spaceOf(sec),bd=nAl?` <span class="badge b-vencida">${nAl}</span>`:'';
   const tabs=sp.tabs.length>1?`<div class="stabs">${sp.tabs.map(t=>`<a href="#/${t[0]}" class="${t[0]===sec?'on':''}">${t[1]}${t[0]==='agenda'?bd:''}</a>`).join('')}</div>`:'';
-  const top=`<div class="topbar"><form class="cmd" id="cmdf"><span>✨</span><input id="cmdin" autocomplete="off" placeholder="Preguntá o pedí algo… ej: cobré 50 mil de Tía"><button>↵</button></form><button class="ib" data-act="theme" title="Modo oscuro / claro">${document.documentElement.dataset.theme==='dark'?'☀️':'🌙'}</button></div>`;
+  const top=`<div class="topbar"><div style="flex:1"></div><button class="ib" data-act="theme" title="Modo oscuro / claro">${document.documentElement.dataset.theme==='dark'?'☀️':'🌙'}</button></div>`;
   return top+tabs;
 }
 function paintNav(sec,nAl){
@@ -1248,7 +1248,7 @@ function render(){
   if(syncProvs())save();
   const raw=location.hash.replace(/^#\/?/,'')||'hoy';
   const [path,query]=raw.split('?');const [sec,arg]=path.split('/');
-  const nav=['hoy','dashboard','clientes','cotizaciones','productos','conciliacion','proveedores','prestamos','socios','agenda','asistente','config'].includes(sec)?sec:'hoy';
+  const nav=['hoy','dashboard','clientes','cotizaciones','productos','conciliacion','proveedores','prestamos','socios','agenda','config'].includes(sec)?sec:'hoy';
   const nAl=alertas().n;paintNav(nav,nAl);
   const m=$('#main');
   if(sec==='clientes'&&arg)m.innerHTML=V.cliente(arg);
