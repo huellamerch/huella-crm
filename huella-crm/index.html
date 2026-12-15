@@ -156,6 +156,26 @@ details.more{margin:10px 0;border:1px dashed var(--line);border-radius:12px;padd
  table.rc td:empty{display:none}table.rc td[data-l=""]::before{display:none}
  .tw{overflow-x:visible}
 }
+
+/* --- visual pass --- */
+.itl{display:flex;flex-direction:column;gap:12px}
+.itl table.items,.itl table.items tbody{display:block;width:100%}
+.itl table.items tr{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px 12px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--card2,rgba(127,127,127,.06));align-items:end}
+.itl table.items td{display:block;padding:0;border:0;min-width:0}
+.itl table.items td input,.itl table.items td textarea{width:100%;box-sizing:border-box;min-width:0!important}
+.itl .c-prod{grid-column:1/5}.itl .c-del{grid-column:5;justify-self:end;align-self:start;order:0}.itl .c-name{grid-column:1/6}.itl .c-el{grid-column:1/6}
+.itl td[data-l]::before{content:attr(data-l);display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin-bottom:4px}
+.itl td.r{text-align:left;font-weight:600;padding-bottom:9px}
+.itl .empty{padding:18px;text-align:center}
+@media(max-width:700px){.itl table.items tr{grid-template-columns:repeat(3,minmax(0,1fr))}.itl .c-prod{grid-column:1/3}.itl .c-del{grid-column:3}.itl .c-name,.itl .c-el{grid-column:1/4}}
+#pdd{position:absolute;z-index:200;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.35);max-height:340px;overflow:auto;padding:4px}
+#pdd div{padding:9px 11px;border-radius:8px;cursor:pointer;line-height:1.3}
+#pdd div:hover,#pdd div.on{background:rgba(178,92,58,.18)}
+#pdd small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.mvl{display:flex;flex-direction:column}
+.mvr{padding:11px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:7px}
+.mvt{display:flex;gap:12px;align-items:baseline}.mvt .mvc{flex:1;min-width:0}.mvt .mut{flex:none;font-size:13px}
+.mvr select{width:100%}
 </style>
 </head>
 <body>
@@ -398,8 +418,7 @@ function newQuote(cid){
 function blankItem(){return{productoId:'',nombre:'',desc:'',cant:1,costo:0,precio:0,elegido:false}}
 function itemsHtml(){
   const alt=draft.modo==='alternativas';
-  return `<div class="tw"><table class="items"><tr><th style="min-width:150px">Producto</th><th style="min-width:230px">Nombre y descripción</th><th style="width:70px">Cant.</th><th style="width:110px">Costo u.</th><th style="width:110px">Precio u.</th><th class="r">Subtotal</th><th class="r">Margen</th>${alt?'<th class="c">Elegido</th>':''}<th></th></tr>
-  ${draft.items.map((it,i)=>`<tr data-i="${i}"><td><input data-f="prodq" list="dl-prod" autocomplete="off" placeholder="🔎 Buscar producto o proveedor…" value="${esc(prodTxt(it))}">${escHint(it)?`<div class="mut" data-esc style="font-size:12px;margin-top:3px">${escHint(it)}</div>`:''}</td><td><input data-f="nombre" value="${esc(it.nombre)}" placeholder="Nombre"><textarea data-f="desc" rows="2" placeholder="Descripción" style="margin-top:4px">${esc(it.desc)}</textarea></td><td><input type="number" data-f="cant" min="0" step="1" value="${it.cant}"></td><td><input type="number" data-f="costo" min="0" step="any" value="${it.costo}"></td><td><input type="number" data-f="precio" min="0" step="any" value="${it.precio}"></td><td class="r sub"></td><td class="r mg"></td>${alt?`<td class="c"><input type="checkbox" data-f="elegido"${it.elegido?' checked':''}></td>`:''}<td><button class="btn sm ghost" data-act="delitem" title="Quitar">×</button></td></tr>`).join('')||`<tr><td colspan="9" class="empty">Agregá un producto con el botón de abajo.</td></tr>`}</table></div>`;
+  return `<div class="itl">${draft.items.map((it,i)=>`<table class="items"><tr data-i="${i}"><td class="c-prod"><input data-f="prodq" autocomplete="off" placeholder="🔎 Buscar producto o proveedor…" value="${esc(prodTxt(it))}">${escHint(it)?`<div class="mut" data-esc style="font-size:12px;margin-top:3px">${escHint(it)}</div>`:''}</td><td class="c-del"><button class="btn sm ghost" data-act="delitem" title="Quitar ítem">×</button></td><td class="c-name"><input data-f="nombre" value="${esc(it.nombre)}" placeholder="Nombre en la cotización"><textarea data-f="desc" rows="2" placeholder="Descripción (opcional)" style="margin-top:6px">${esc(it.desc)}</textarea></td><td data-l="Cantidad"><input type="number" data-f="cant" min="0" step="1" value="${it.cant}"></td><td data-l="Costo u."><input type="number" data-f="costo" min="0" step="any" value="${it.costo}"></td><td data-l="Precio u."><input type="number" data-f="precio" min="0" step="any" value="${it.precio}"></td><td class="r sub" data-l="Subtotal"></td><td class="r mg" data-l="Margen"></td>${alt?`<td class="c-el"><label><input type="checkbox" data-f="elegido"${it.elegido?' checked':''}> Opción elegida por el cliente</label></td>`:''}</tr></table>`).join('')||`<div class="empty">Agregá un producto con el botón de abajo.</div>`}</div>`;
 }
 function totHtml(){
   const t=qTot(draft),c=cobrado(draft.id);
@@ -486,7 +505,7 @@ const prodFilt=()=>{const toks=norm(ui.pq||'').split(' ').filter(Boolean);return
 function prodRows(){
   const L=prodFilt(),lim=ui.plim||40,show=L.slice(0,lim);
   const cell=p=>{if(p.escalas&&p.escalas.length){const v=p.escalas.map(e=>e[1]),mn=Math.min(...v),mx=Math.max(...v);return{c:`${money(mn)} – ${money(mx)}`,s:`${money(sugerido({...p,costo:mn}))} – ${money(sugerido({...p,costo:mx}))}`,m:'por cantidad',g:'—'}}const ps=sugerido(p);return{c:money(p.costo),s:`<b>${money(ps)}</b>`,m:pct(ps?(ps-p.costo)/ps*100:0),g:`<span class="pos">${money(ps-p.costo)}</span>`}};
-  return `<div class="mut" id="pcount" style="margin-bottom:8px">${L.length} producto(s)${L.length>lim?' · mostrando '+lim:''}</div><table><tr><th>Producto</th><th>Proveedor</th><th class="r">Costo</th><th class="r">Markup</th><th class="r">Precio sugerido</th><th class="r">Margen s/venta</th><th class="r">Ganancia u.</th><th></th></tr>${show.map(p=>{const c=cell(p);return `<tr><td><b>${esc(p.nombre)}</b><div class="mut">${esc(p.categoria||'')}${p.sku?' · '+esc(p.sku):''} ${p.nota?'· '+esc(p.nota):''}</div>${p.escalas?`<details class="esc"><summary>Ver escala (${p.escalas.length} tramos)</summary><div>${p.escalas.map(e=>`<span>${e[0]} u. · ${money(e[1])}</span>`).join('')}</div></details>`:''}</td><td>${p.proveedor&&findProv(p.proveedor)?`<a href="#/proveedores/${findProv(p.proveedor).id}">${esc(p.proveedor)}</a>`:esc(p.proveedor)||'—'}</td><td class="r">${c.c}</td><td class="r">${pct(p.markup??S.config.markup)}</td><td class="r">${c.s}</td><td class="r">${c.m}</td><td class="r">${c.g}</td><td class="r"><button class="btn sm ghost" data-act="editprod" data-id="${p.id}">Editar</button> <button class="btn sm ghost" data-act="delprod" data-id="${p.id}">×</button></td></tr>`}).join('')||'<tr><td colspan="8" class="empty">No hay productos con ese filtro.</td></tr>'}</table>${L.length>lim?`<div style="text-align:center;margin-top:10px"><button class="btn" data-act="prodmas">Mostrar ${Math.min(40,L.length-lim)} más</button></div>`:''}`}
+  return `<div class="mut" id="pcount" style="margin-bottom:8px">${L.length} producto(s)${L.length>lim?' · mostrando '+lim:''}</div><table><tr><th>Producto</th><th>Proveedor</th><th class="r">Costo</th><th class="r">Markup</th><th class="r">Precio sugerido</th><th class="r">Margen s/venta</th><th class="r">Ganancia u.</th><th></th></tr>${show.map(p=>{const c=cell(p);return `<tr><td><b>${esc(p.nombre)}</b><div class="mut">${esc(p.categoria||'')}${p.sku?' · '+esc(p.sku):''} ${p.nota?'· '+esc(p.nota):''}</div>${p.escalas?`<details class="esc"><summary>Ver escala (${p.escalas.length} tramos)</summary><div>${p.escalas.map(e=>`<span>${e[0]} u. · ${money(e[1])}</span>`).join('')}</div></details>`:''}</td><td>${p.proveedor&&findProv(p.proveedor)?`<a href="#/proveedores/${findProv(p.proveedor).id}">${esc(p.proveedor)}</a>`:esc(p.proveedor)||'—'}</td><td class="r">${c.c}</td><td class="r">${pct(p.markup??S.config.markup)}</td><td class="r">${c.s}</td><td class="r">${c.m}</td><td class="r">${c.g}</td><td class="r" style="white-space:nowrap"><button class="btn sm ghost" data-act="editprod" data-id="${p.id}">Editar</button> <button class="btn sm ghost" data-act="delprod" data-id="${p.id}">×</button></td></tr>`}).join('')||'<tr><td colspan="8" class="empty">No hay productos con ese filtro.</td></tr>'}</table>${L.length>lim?`<div style="text-align:center;margin-top:10px"><button class="btn" data-act="prodmas">Mostrar ${Math.min(40,L.length-lim)} más</button></div>`:''}`}
 V.productos=()=>`<div class="hd"><div><h1>Productos y márgenes</h1><div class="sub">Todos los productos de todos tus proveedores, con escalas por cantidad</div></div><button class="btn cobre" data-act="newprod">+ Nuevo producto</button></div>
  <div class="card"><div class="stabs" style="margin-bottom:10px"><a href="#" data-act="pfprov" data-p="" class="${ui.pprov?'':'on'}">Todos (${S.productos.length})</a>${[...new Set(S.productos.map(p=>p.proveedor).filter(Boolean))].sort().map(n=>`<a href="#" data-act="pfprov" data-p="${esc(n)}" class="${ui.pprov===n?'on':''}">${esc(n)} (${S.productos.filter(p=>p.proveedor===n).length})</a>`).join('')}</div>
  <div class="tools" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input id="pq" value="${esc(ui.pq||'')}" placeholder="🔎 Buscar por nombre, proveedor, categoría o código…" style="flex:1;min-width:220px" autocomplete="off"><select id="pcat"><option value="">Todas las categorías</option>${[...new Set(S.productos.map(p=>p.categoria).filter(Boolean))].sort().map(c=>`<option${ui.pcat===c?' selected':''}>${esc(c)}</option>`).join('')}</select></div>
@@ -530,7 +549,7 @@ async function guardarAdjunto(f,kind){let d;try{d=await leerArchivo(f)}catch(e){
 function ventaRapida(){
   const d=$('#dlg'),r2=n=>Math.round(n*100)/100;let n=0;
   const blk=()=>{n++;return `<div class="vrb" style="border:1px solid #e7e5dc;border-radius:10px;padding:8px;margin-bottom:8px"><div class="fgrid">
-    <label class="f full"><span>Artículo ${n}${n>1?' <a class="lk" data-vrdel style="color:#9b2f27;cursor:pointer;float:right">quitar ×</a>':''}</span><input class="pq" list="dl-prod" autocomplete="off" placeholder="🔎 Buscar producto o proveedor (o escribí abajo)"><input class="p" type="hidden"></label>
+    <label class="f full"><span>Artículo ${n}${n>1?' <a class="lk" data-vrdel style="color:#9b2f27;cursor:pointer;float:right">quitar ×</a>':''}</span><input class="pq" autocomplete="off" placeholder="🔎 Buscar producto o proveedor (o escribí abajo)"><input class="p" type="hidden"></label>
     <label class="f full"><span>Nombre</span><input class="n" placeholder="ej: Mate calabaza grabado"></label>
     <label class="f"><span>Cant.</span><input class="c" type="number" min="0" step="any" value="1"></label>
     <label class="f"><span>Precio unitario</span><input class="v" type="number" min="0" step="any"></label>
@@ -692,7 +711,7 @@ V.socios=()=>{
   <div class="grid g2" style="margin-bottom:14px">${card('joaco')}${card('pablo')}</div>
   <div class="card" style="margin-bottom:14px"><h3>Reparto por venta</h3><div class="mut" style="margin-bottom:8px">Ventas de ${esc(c.a)}: ${c.repJ.joaco}% para ${esc(c.a)} / ${100-c.repJ.joaco}% para ${esc(c.b)} · Ventas de ${esc(c.b)}: ${c.repJ.pablo}% / ${100-c.repJ.pablo}%.${c.deducir?` Gastos generales (${money(r.G)}) repartidos ${c.gen}/${100-c.gen}.`:''}</div>
   ${r.ventas.length?`<div class="tw"><table><tr><th>N°</th><th>Cliente</th><th>Vendió</th><th class="r">Ganancia cobrada</th><th class="r">${esc(c.a)}</th><th class="r">${esc(c.b)}</th></tr>${r.ventas.sort((a,b)=>b.q.numero-a.q.numero).map(x=>`<tr><td><a href="#/cotizaciones/${x.q.id}">${x.q.numero}</a></td><td>${esc(cli(x.q.clienteId)?.nombre||'—')}</td><td>${esc(socN(x.v))}</td><td class="r">${money(x.real)}${x.frac<1?`<div class="mut" style="font-size:11px">cobrado ${Math.round(x.frac*100)}%</div>`:''}</td><td class="r">${money(x.gj)}</td><td class="r">${money(x.gp)}</td></tr>`).join('')}</table></div>`:'<div class="empty">Todavía no hay ventas aceptadas.</div>'}</div>
-  <div class="grid g2"><div class="card"><h3>¿Quién pagó o cobró cada movimiento?</h3><div class="mut" style="margin-bottom:8px">Si lo pagó o lo cobró uno de ustedes y no la empresa, marcalo acá (últimos 40).</div><div class="tw"><table>${mv.map(m=>`<tr><td>${fmtD(m.fecha)}</td><td>${esc(m.concepto)}${m.categoria==='personal'?` <span class="mut">(personal de ${esc(socN(m.paraSocio||'joaco'))})</span>`:''}</td><td class="r ${m.tipo==='egreso'?'neg':'pos'}">${money(m.monto)}</td><td><select data-pg="${m.id}">${socOpts(m.tipo==='egreso'?'Empresa pagó':'Entró a la empresa').map(([k,l])=>`<option value="${k}"${(m.pagadoPor||'')===k?' selected':''}>${esc(m.tipo==='egreso'&&k?'Pagó '+l:m.tipo==='ingreso'&&k?'Entró en cuenta de '+l:l)}</option>`).join('')}</select></td></tr>`).join('')}</table></div></div>
+  <div class="grid g2"><div class="card"><h3>¿Quién pagó o cobró cada movimiento?</h3><div class="mut" style="margin-bottom:8px">Si lo pagó o lo cobró uno de ustedes y no la empresa, marcalo acá (últimos 40).</div><div class="mvl">${mv.map(m=>`<div class="mvr"><div class="mvt"><span class="mut">${fmtD(m.fecha)}</span><span class="mvc">${esc(m.concepto)}${m.categoria==='personal'?` <span class="mut">(personal de ${esc(socN(m.paraSocio||'joaco'))})</span>`:''}</span><b class="${m.tipo==='egreso'?'neg':'pos'}">${money(m.monto)}</b></div><select data-pg="${m.id}">${socOpts(m.tipo==='egreso'?'Empresa pagó':'Entró a la empresa').map(([k,l])=>`<option value="${k}"${(m.pagadoPor||'')===k?' selected':''}>${esc(m.tipo==='egreso'&&k?'Pagó '+l:m.tipo==='ingreso'&&k?'Entró en cuenta de '+l:l)}</option>`).join('')}</select></div>`).join('')}</div></div>
   <div class="card"><h3>Devoluciones, aportes y retiros</h3>${sm.length?`<table>${sm.map(x=>`<tr><td>${fmtD(x.fecha)}</td><td>${esc(socN(x.socio))}<div class="mut" style="font-size:12px">${esc(lbl(SOC_TIPOS,x.tipo).split(' (')[0])}${x.pagaSocio?' · puso la plata '+esc(socN(x.pagaSocio)):''}${x.nota?' · '+esc(x.nota):''}</div></td><td class="r">${money(x.monto)}</td><td><button class="btn sm ghost" data-act="delsocmov" data-id="${x.id}">×</button></td></tr>`).join('')}</table>`:'<div class="empty">Sin movimientos entre socios.</div>'}</div></div>`;
 };
 
@@ -1431,6 +1450,27 @@ SYNC=(()=>{
 })();
 SYNC.init();
 if(alertas().n)setTimeout(()=>toast('🔔 Tenés '+alertas().n+' cobro(s)/pago(s) vencidos o para hoy'),700);
+
+/* --- buscador de productos propio --- */
+(function(){
+  let box=null,cur=null,sel=-1,list=[];
+  const isP=el=>el&&el.tagName==='INPUT'&&(el.dataset.f==='prodq'||el.classList.contains('pq'));
+  const close=()=>{if(box){box.remove();box=null}cur=null;sel=-1};
+  const pr=p=>{if(p.escalas&&p.escalas.length){const v=p.escalas.map(e=>e[1]);return 'desde '+money(Math.min(...v))}return money(p.costo)};
+  function open(el){
+    cur=el;const toks=norm(el.value||'').split(' ').filter(Boolean);
+    list=S.productos.filter(p=>toks.every(t=>norm([p.nombre,p.proveedor,p.categoria,p.sku].join(' ')).includes(t))).slice(0,30);
+    if(!box){box=document.createElement('div');box.id='pdd';document.body.appendChild(box)}
+    const r=el.getBoundingClientRect();box.style.left=Math.max(8,Math.min(r.left+scrollX,innerWidth-Math.min(460,innerWidth-16)-8+scrollX))+'px';box.style.top=(r.bottom+scrollY+4)+'px';box.style.width=Math.min(460,innerWidth-16)+'px';
+    box.innerHTML=list.length?list.map((p,i)=>`<div data-i="${i}" class="${i===sel?'on':''}"><b>${esc(p.nombre)}</b><small>${[p.proveedor,p.categoria].filter(Boolean).map(esc).concat('costo '+pr(p)).join(' · ')}</small></div>`).join(''):'<div class="mut">Sin resultados</div>';
+  }
+  function pick(i){const p=list[i];if(!p||!cur)return;const el=cur;el.value=prodLabel(p);close();el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}
+  document.addEventListener('focusin',e=>{if(isP(e.target)){sel=-1;open(e.target)}});
+  document.addEventListener('input',e=>{if(isP(e.target)&&box!==null||isP(e.target)){sel=-1;open(e.target)}},true);
+  document.addEventListener('mousedown',e=>{const d=e.target.closest&&e.target.closest('#pdd div[data-i]');if(d){e.preventDefault();pick(+d.dataset.i)}else if(box&&!isP(e.target))close()});
+  document.addEventListener('keydown',e=>{if(!box||!isP(e.target))return;if(e.key==='ArrowDown'){e.preventDefault();sel=Math.min(list.length-1,sel+1);open(cur);box.querySelector('.on')?.scrollIntoView({block:'nearest'})}else if(e.key==='ArrowUp'){e.preventDefault();sel=Math.max(0,sel-1);open(cur);box.querySelector('.on')?.scrollIntoView({block:'nearest'})}else if(e.key==='Enter'&&sel>=0){e.preventDefault();pick(sel)}else if(e.key==='Escape')close()});
+  document.addEventListener('focusout',e=>{if(isP(e.target))setTimeout(()=>{if(document.activeElement!==cur)close()},150)});
+})();
 </script>
 </body>
 </html>
