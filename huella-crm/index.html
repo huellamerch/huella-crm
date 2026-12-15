@@ -751,7 +751,7 @@ V.config=()=>{const e=S.config.empresa;return `<div class="hd"><div><h1>Configur
  <div class="grid g2"><div class="card"><h3>Empresa (encabezado del PDF)</h3><form id="cfgf" class="fgrid">${[['nombre','Razón social',1],['cuit','CUIT'],['wa','WhatsApp'],['domicilio','Domicilio',1],['ig','Instagram'],['mail','Email']].map(([k,l,f])=>`<label class="f ${f?'full':''}"><span>${l}</span><input name="${k}" value="${esc(e[k])}"></label>`).join('')}
   <label class="f"><span>Próximo N° de cotización</span><input type="number" name="proxNumero" value="${S.config.proxNumero}"></label><label class="f"><span>Validez por defecto (días)</span><input type="number" name="validezDias" value="${S.config.validezDias}"></label><label class="f"><span>Markup por defecto (%)</span><input type="number" name="markup" value="${S.config.markup}"></label>
   <label class="f full"><span>Condiciones por defecto</span><textarea name="condiciones" rows="4">${esc(S.config.condiciones)}</textarea></label><div class="full"><button class="btn cobre">Guardar configuración</button></div></form></div>
- <div class="card"><h3>Respaldo de datos</h3><div class="note">Tus datos se guardan <b>en este navegador</b> (no en un servidor). Descargá un respaldo seguido, y usalo para pasar los datos a otra computadora o celular.</div>
+ <div class="card"><h3>Respaldo de datos</h3><div class="note">Tus datos se guardan <b>en la nube</b> y se sincronizan entre tus dispositivos y los de Pablo (mirá el indicador “☁ Sincronizado”). El respaldo es una copia extra de seguridad: descargalo de vez en cuando.</div>
   <div class="row"><button class="btn" data-act="export">Descargar respaldo (.json)</button><label class="btn ghost" style="margin:0">Restaurar respaldo<input type="file" id="impf" accept=".json" hidden></label></div>
   <div class="mut" style="margin:8px 0 14px">Último respaldo: ${S.lastBackup?fmtD(S.lastBackup):'nunca'}</div>
   <div class="row"><button class="btn ghost" data-act="csvq">Exportar cotizaciones (CSV)</button><button class="btn ghost" data-act="csvm">Exportar movimientos (CSV)</button></div>
@@ -1349,7 +1349,7 @@ function render(){
   if(nav==='asistente')chatPaint();
   if(!(sec==='cotizaciones'&&arg))draft=null;else{updTot()}
   const bn=$('#backupnote');const days=S.lastBackup?Math.round((new Date(today())-new Date(S.lastBackup))/864e5):null;
-  bn.innerHTML=(days===null||days>7)?`<a href="#/config" style="color:#f0c27b">⚠ Hacé un respaldo</a>`:'Datos guardados en este navegador';
+  bn.innerHTML=(days===null||days>7)?`<a href="#/config" style="color:#f0c27b">⚠ Hacé un respaldo</a>`:'Datos sincronizados en la nube';
   window.scrollTo(0,0);
 }
 window.addEventListener('hashchange',render);
