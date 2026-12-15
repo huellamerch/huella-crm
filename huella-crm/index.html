@@ -101,6 +101,8 @@ html[data-theme=dark] .note{background:#3a3220;border-color:#5a4a22;color:#f0e2b
 html[data-theme=dark] [style*="background:#f5f1e6"],html[data-theme=dark] [style*="background:#fff"]{background:#2a2e32!important;color:var(--tinta)}
 html[data-theme=dark] label.f{color:#b9bdb8}
 html[data-theme=dark] .badge{filter:saturate(.9)}
+body.locked .app,body.locked .tabbar,body.locked .plus,body.locked .syncpill{visibility:hidden}
+dialog.loginb::backdrop{background:#1F231Fe6}
 /* shell */
 .syncpill{left:14px!important;bottom:46px!important}
 .side .nav .ico{display:inline-block;width:24px}
@@ -208,8 +210,36 @@ function seed(){
 function load(){try{const j=JSON.parse(localStorage.getItem(LS));if(j&&j.v===1)return j}catch(e){}return seed()}
 let S=load();
 var SYNC=null;
-function save(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){alert('No se pudo guardar en este navegador: '+e.message)}if(SYNC)SYNC.mark()}
-save();
+const USR={pabloberrios:'pablo',joaquinberrios:'joaco'};
+const ME=()=>{let u='';try{u=localStorage.getItem('huella_user')||''}catch(e){}return{u,socio:USR[u]||''}};
+const TRK=['clientes','cotizaciones','productos','movimientos','agenda','proveedores','socMovs','prestamos'];
+const TRK_N={clientes:'Cliente',cotizaciones:'Cotización',productos:'Producto',movimientos:'Movimiento',agenda:'Cobro/pago programado',proveedores:'Proveedor',socMovs:'Movimiento de socios',prestamos:'Préstamo'};
+function snapOf(){const m={};TRK.forEach(c=>(S[c]||[]).forEach(x=>{if(x&&x.id)m[c+':'+x.id]=JSON.stringify(x)}));return m}
+var SNAP=null;
+function descLog(c,o){try{
+  if(c==='movimientos')return (o.tipo==='ingreso'?'Ingreso ':'Egreso ')+money(o.monto)+' · '+(o.concepto||catLbl(catOf(o)));
+  if(c==='cotizaciones')return 'N° '+o.numero;if(c==='agenda')return (o.tipo==='cobro'?'Cobro ':'Pago ')+money(o.monto)+' · '+(o.concepto||'');
+  if(c==='socMovs')return o.tipo+' '+money(o.monto);if(c==='prestamos')return 'de '+o.prestamista+' '+money(o.monto);
+  return o.nombre||''}catch(e){return ''}}
+function trackChanges(){
+  const cur=snapOf(),me=ME();
+  if(SNAP){
+    const now=new Date().toISOString(),by=me.socio||me.u||'local',g={};
+    const note=(c,a,o)=>{(g[c+'|'+a]=g[c+'|'+a]||[]).push(o)};
+    TRK.forEach(c=>(S[c]||[]).forEach(x=>{if(!x||!x.id)return;const k=c+':'+x.id;
+      if(!(k in SNAP)){if(!x.por&&me.socio){x.por=me.socio;x.cuando=now}note(c,'creó',x)}
+      else if(SNAP[k]!==cur[k]){if(me.socio){x.editadoPor=me.socio;x.editadoEn=now}note(c,'editó',x)}}));
+    for(const k in SNAP)if(!(k in cur)){const c=k.split(':')[0];let o={};try{o=JSON.parse(SNAP[k])}catch(e){}note(c,'eliminó',o)}
+    const L=S.log||(S.log=[]);
+    for(const key in g){const [c,a]=key.split('|'),A=g[key];
+      if(A.length>6)L.push({t:now,u:by,a,c,d:A.length+' elementos'});
+      else A.forEach(o=>L.push({t:now,u:by,a,c,d:descLog(c,o)}))}
+    if(L.length>3000)S.log=L.slice(-3000);
+    SNAP=snapOf();
+  }else SNAP=cur;
+}
+function save(){try{trackChanges()}catch(e){}try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){alert('No se pudo guardar en este navegador: '+e.message)}if(SYNC)SYNC.mark()}
+SNAP=snapOf();save();
 
 /* =====================  cálculos  ===================== */
 function qItems(q){return q.modo==='alternativas'?q.items.filter(i=>i.elegido):q.items}
@@ -265,7 +295,7 @@ function openForm(o){
 const dlgclose=()=>$('#dlg').close();
 
 /* =====================  vistas  ===================== */
-const ui={cq:'',cestado:'',cvista:'lista',qq:'',qestado:'',mfil:'todos',mcat:'',pq:'',pprov:'',pcat:'',plim:40};
+const ui={cq:'',cestado:'',cvista:'lista',qq:'',qestado:'',mfil:'todos',mcat:'',alog:'',pq:'',pprov:'',pcat:'',plim:40};
 let draft=null;
 const V={};
 
@@ -363,7 +393,7 @@ V.cotizaciones=()=>`<div class="hd"><div><h1>Cotizaciones</h1><div class="sub">$
 
 /* ---- Cotización: editor ---- */
 function newQuote(cid){
-  return{id:uid(),_new:true,numero:S.config.proxNumero,fecha:today(),validez:S.config.validezDias,clienteId:cid||'',modo:'suma',mostrarTotal:true,envioIncluido:true,envioCosto:0,estado:'borrador',vendedor:'joaco',entrega:'',notas:'',condiciones:S.config.condiciones,items:[]};
+  return{id:uid(),_new:true,numero:S.config.proxNumero,fecha:today(),validez:S.config.validezDias,clienteId:cid||'',modo:'suma',mostrarTotal:true,envioIncluido:true,envioCosto:0,estado:'borrador',vendedor:ME().socio||'joaco',entrega:'',notas:'',condiciones:S.config.condiciones,items:[]};
 }
 function blankItem(){return{productoId:'',nombre:'',desc:'',cant:1,costo:0,precio:0,elegido:false}}
 function itemsHtml(){
@@ -486,7 +516,7 @@ V.conciliacion=()=>{
   <div class="grid g4" style="margin-bottom:14px"><div class="card kpi"><div class="l">Ingresos operativos (netos)</div><div class="v pos">${money(ing)}</div>${cargosTot?`<div class="s">cargos de cobro: ${money(cargosTot)}</div>`:''}</div><div class="card kpi"><div class="l">Egresos operativos</div><div class="v neg">${money(egr)}</div>${(()=>{const c=k=>S.movimientos.filter(m=>m.tipo==='egreso'&&!isPend(m)&&m.categoria===k).reduce((a,m)=>a+m.monto,0),pe=c('personal'),mu=c('muestra');return pe||mu?`<div class="s">${pe?'uso personal '+money(pe):''}${pe&&mu?' · ':''}${mu?'muestras '+money(mu):''}</div>`:''})()}</div><div class="card kpi"><div class="l">Neto</div><div class="v">${money(ing-egr)}</div>${echP.length?`<div class="s">eCheq pendientes: a cobrar ${money(echP.filter(m=>m.tipo==='ingreso').reduce((a,m)=>a+m.monto,0))} · a pagar ${money(echP.filter(m=>m.tipo==='egreso').reduce((a,m)=>a+m.monto,0))}</div>`:''}</div><div class="card kpi"><div class="l">Sin conciliar</div><div class="v">${sc.length}</div></div></div>
   ${sug.length?`<div class="card" style="margin-bottom:14px"><h3>Coincidencias sugeridas</h3>${sug.map(({m,s})=>s.map(x=>`<div class="note"><b>${fmtD(m.fecha)} · ${money(m.monto)}</b> “${esc(m.concepto)}” → ¿Cotización N° ${x.q.numero} (${esc(cli(x.q.clienteId)?.nombre||'—')}, ${money(x.t.venta)}, saldo ${money(x.pend)})? <span class="mut">${x.amt?'monto coincide':x.amt2?'monto menor: ¿cargo de cobro?':''} ${x.nm?'· nombre coincide':''}</span> <button class="btn sm" data-act="vincular" data-m="${m.id}" data-q="${x.q.id}">Vincular</button></div>`).join('')).join('')}</div>`:''}
   <div><div class="card"><h3>Movimientos</h3><div class="tools"><select id="mfil"><option value="todos"${ui.mfil==='todos'?' selected':''}>Todos</option><option value="pend"${ui.mfil==='pend'?' selected':''}>Sin conciliar</option></select><select id="mcat"><option value="">Todas las categorías</option>${MOV_CATS.map(([k,l])=>`<option value="${k}"${ui.mcat===k?' selected':''}>${l}</option>`).join('')}</select></div>
-  ${L.length?`<div class="tw"><table><tr><th>Fecha</th><th>Concepto</th><th>Tipo</th><th>Cotización</th><th class="r">Monto</th><th class="c">Conc.</th><th></th></tr>${L.map(m=>{const q=S.cotizaciones.find(x=>x.id===m.cotizacionId);return `<tr><td>${fmtD(m.fecha)}</td><td>${esc(m.concepto)}<div class="mut">${esc(m.medio==='echeq'?'eCheq':m.medio||'')}${m.medio==='echeq'?` ${m.chequeNro?'N° '+esc(m.chequeNro)+' ':''}· débito ${fmtD(m.chequeFecha)||'s/f'} · <b style="color:${m.chequeEstado==='pendiente'?'#b25c3a':'#3F4A34'}">${m.chequeEstado==='pendiente'?'PENDIENTE':m.chequeEstado==='acreditado'?'acreditado':''}</b>`:''}${m.proveedor?' · '+esc(m.proveedor):''}${m.grupoId?' · pago dividido':''}${m.asume?' · lo asume '+esc(socN(m.asume)):''}${' · <b>'+catLbl(catOf(m))+'</b>'}</div>${adjRow(m.adj,'m',m.id,'','Comprobante')}</td><td>${badge(m.tipo,m.tipo)}</td><td>${q?`<a href="#/cotizaciones/${q.id}">N° ${q.numero}</a>`:'<span class="mut">—</span>'}</td><td class="r ${m.tipo==='egreso'?'neg':'pos'}">${m.tipo==='egreso'?'−':''}${money(m.monto)}${+m.cargo?`<div class="mut" style="font-size:12px">cargo −${money(m.cargo)}${m.cargoNota?' ('+esc(m.cargoNota)+')':''}${m.cargoAsume?' · lo asume '+esc(socN(m.cargoAsume)):''}<br>neto ${money(netoMov(m))}</div>`:''}</td><td class="c"><input type="checkbox" data-act="toggleconc" data-id="${m.id}"${m.conciliado?' checked':''}></td><td class="r"><button class="btn sm ghost" data-act="editmov" data-id="${m.id}">Editar</button> <button class="btn sm ghost" data-act="delmov" data-id="${m.id}">×</button></td></tr>`}).join('')}</table></div>`:'<div class="empty">Sin movimientos. Cargá uno o importá el extracto del banco.</div>'}</div></div>`;
+  ${L.length?`<div class="tw"><table><tr><th>Fecha</th><th>Concepto</th><th>Tipo</th><th>Cotización</th><th class="r">Monto</th><th class="c">Conc.</th><th></th></tr>${L.map(m=>{const q=S.cotizaciones.find(x=>x.id===m.cotizacionId);return `<tr><td>${fmtD(m.fecha)}</td><td>${esc(m.concepto)}<div class="mut">${esc(m.medio==='echeq'?'eCheq':m.medio||'')}${m.medio==='echeq'?` ${m.chequeNro?'N° '+esc(m.chequeNro)+' ':''}· débito ${fmtD(m.chequeFecha)||'s/f'} · <b style="color:${m.chequeEstado==='pendiente'?'#b25c3a':'#3F4A34'}">${m.chequeEstado==='pendiente'?'PENDIENTE':m.chequeEstado==='acreditado'?'acreditado':''}</b>`:''}${m.proveedor?' · '+esc(m.proveedor):''}${m.grupoId?' · pago dividido':''}${m.asume?' · lo asume '+esc(socN(m.asume)):''}${m.por?' · cargó '+esc(socN(m.por)):''}${' · <b>'+catLbl(catOf(m))+'</b>'}</div>${adjRow(m.adj,'m',m.id,'','Comprobante')}</td><td>${badge(m.tipo,m.tipo)}</td><td>${q?`<a href="#/cotizaciones/${q.id}">N° ${q.numero}</a>`:'<span class="mut">—</span>'}</td><td class="r ${m.tipo==='egreso'?'neg':'pos'}">${m.tipo==='egreso'?'−':''}${money(m.monto)}${+m.cargo?`<div class="mut" style="font-size:12px">cargo −${money(m.cargo)}${m.cargoNota?' ('+esc(m.cargoNota)+')':''}${m.cargoAsume?' · lo asume '+esc(socN(m.cargoAsume)):''}<br>neto ${money(netoMov(m))}</div>`:''}</td><td class="c"><input type="checkbox" data-act="toggleconc" data-id="${m.id}"${m.conciliado?' checked':''}></td><td class="r"><button class="btn sm ghost" data-act="editmov" data-id="${m.id}">Editar</button> <button class="btn sm ghost" data-act="delmov" data-id="${m.id}">×</button></td></tr>`}).join('')}</table></div>`:'<div class="empty">Sin movimientos. Cargá uno o importá el extracto del banco.</div>'}</div></div>`;
 };
 
 const MOV_CATS=[['venta','Venta / cobro de cliente'],['proveedor','Pago a proveedor'],['negocio','Uso de la empresa'],['muestra','Muestra'],['reventa','Mercadería para vender'],['personal','Uso personal'],['prestamo','Préstamo (capital)'],['interes','Intereses de préstamo'],['aporte','Aporte de socio'],['reintegro','Reintegro a socio'],['retiro','Retiro de ganancias'],['otro','Otro']];
@@ -509,7 +539,7 @@ function ventaRapida(){
    <div class="fgrid"><label class="f"><span>Cliente</span><select name="cli"><option value="">— sin cliente / consumidor final —</option>${S.clientes.map(c=>`<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select></label>
    <label class="f"><span>…o cliente nuevo</span><input name="clin" placeholder="Nombre"></label>
    <label class="f"><span>Fecha</span><input type="date" name="fecha" value="${today()}" required></label>
-   <label class="f"><span>Vendió</span><select name="vend">${socOnly().map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join('')}</select></label></div>
+   <label class="f"><span>Vendió</span><select name="vend">${socOnly().map(([k,l])=>`<option value="${k}"${k===ME().socio?' selected':''}>${esc(l)}</option>`).join('')}</select></label></div>
    <div style="margin:10px 0 4px"><b>Artículos</b></div><div id="vritems">${blk()}</div>
    <button type="button" class="btn ghost" id="vradd" style="margin-bottom:10px">+ Agregar otro artículo</button>
    <div id="vrsum" style="background:#f5f1e6;border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:10px"></div>
@@ -1148,7 +1178,7 @@ Object.assign(A,{
     d.innerHTML=`<form class="dform"><h3>+ Nuevo</h3><div class="nmenu"><div class="h">Vender</div>${b('ventarapida','⚡ Venta rápida')}${b('gocot','📄 Cotización')}${b('newcli','👤 Cliente')}${b('newprod','📦 Producto')}<div class="h">Plata que sale</div>${b('compra','🛒 Compra / gasto')}${b('pagoprov','🏭 Pago a proveedor')}${b('pagoprestamo_sel','🤝 Pago de préstamo')}<div class="h">Plata que entra o se mueve</div>${b('newmov','💰 Cobro / movimiento')}${b('newprest','🤝 Préstamo recibido')}${b('newsocmov','🔁 Devolución / retiro de socio')}${b('newag','📅 Programar cobro / pago')}</div><div class="fact"><button type="button" class="btn ghost" data-act="dlgclose">Cerrar</button></div></form>`;d.showModal()},
   nuevo2(el){$('#dlg').close();const t=el.dataset.t;setTimeout(()=>{if(t==='gocot')location.hash='#/cotizaciones/nueva';else if(t==='pagoprestamo_sel'){const L=PR().filter(p=>prSaldo(p)>0.5);if(!L.length){alert('No hay préstamos con saldo pendiente.');return}if(L.length===1)A.pagoprestamo({dataset:{id:L[0].id}});else{location.hash='#/prestamos'}}else if(A[t])A[t](el)},40)}
 });
-document.addEventListener('change',e=>{const t=e.target;if(t.id==='mcat'){ui.mcat=t.value;render();return}if(t.id==='pcat'){ui.pcat=t.value;ui.plim=40;render();return}if(t.dataset&&t.dataset.pg!==undefined&&t.tagName==='SELECT'){const m=S.movimientos.find(x=>x.id===t.dataset.pg);if(m){m.pagadoPor=t.value;if(m.categoria==='personal'&&!m.paraSocio)m.paraSocio='joaco';save();render()}}});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='mcat'){ui.mcat=t.value;render();return}if(t.id==='alog'){ui.alog=t.value;render();return}if(t.id==='pcat'){ui.pcat=t.value;ui.plim=40;render();return}if(t.dataset&&t.dataset.pg!==undefined&&t.tagName==='SELECT'){const m=S.movimientos.find(x=>x.id===t.dataset.pg);if(m){m.pagadoPor=t.value;if(m.categoria==='personal'&&!m.paraSocio)m.paraSocio='joaco';save();render()}}});
 document.addEventListener('submit',e=>{
   if(e.target.id==='sociof'){e.preventDefault();const f=new FormData(e.target),cl=n=>Math.max(0,Math.min(100,parseFloat(n)||0));S.config.socios={a:f.get('a')||'Joaquín',b:f.get('b')||'Pablo',repJ:{joaco:cl(f.get('rj')),pablo:cl(f.get('rp'))},gen:cl(f.get('gen')),deducir:!!f.get('ded')};save();toast('Reparto guardado');render();return}if(e.target.id!=='chatf')return;e.preventDefault();const i=$('#chatin');const t=i.value.trim();i.value='';chatSend(t)});
 document.addEventListener('change',e=>{if(e.target.id!=='chatimg'||!e.target.files[0])return;const f=e.target.files[0];if(f.size>3e6){toast('La imagen supera 3 MB');e.target.value='';return}const r=new FileReader();r.onload=()=>{CHAT.img={type:f.type,data:String(r.result).split(',')[1]};toast('Imagen adjunta: '+f.name)};r.readAsDataURL(f)});
@@ -1161,12 +1191,12 @@ const SPACES=[
  {id:'ventas',ico:'🧾',nm:'Ventas',tabs:[['cotizaciones','Cotizaciones'],['clientes','Clientes'],['productos','Productos']]},
  {id:'plata',ico:'💰',nm:'Plata',tabs:[['agenda','Pendientes'],['conciliacion','Movimientos'],['proveedores','Proveedores'],['prestamos','Préstamos']]},
  {id:'socios',ico:'🤝',nm:'Socios',tabs:[['socios','Socios']]},
- {id:'mas',ico:'⚙️',nm:'Ajustes',tabs:[['config','Ajustes']]}];
+ {id:'mas',ico:'⚙️',nm:'Ajustes',tabs:[['config','Ajustes'],['actividad','Actividad']]}];
 const spaceOf=sec=>SPACES.find(x=>x.tabs.some(t=>t[0]===sec))||SPACES[0];
 function shellHtml(sec,nAl){
   const sp=spaceOf(sec),bd=nAl?` <span class="badge b-vencida">${nAl}</span>`:'';
   const tabs=sp.tabs.length>1?`<div class="stabs">${sp.tabs.map(t=>`<a href="#/${t[0]}" class="${t[0]===sec?'on':''}">${t[1]}${t[0]==='agenda'?bd:''}</a>`).join('')}</div>`:'';
-  const top=`<div class="topbar"><div style="flex:1"></div><button class="ib" data-act="theme" title="Modo oscuro / claro">${document.documentElement.dataset.theme==='dark'?'☀️':'🌙'}</button></div>`;
+  const top=`<div class="topbar"><div style="flex:1"></div>${ME().u?`<button class="ib" data-act="logout" title="Cerrar sesión" style="width:auto;padding:0 14px;font:600 13px system-ui">👤 ${esc(socN(ME().socio)||ME().u)} · Salir</button>`:''}<button class="ib" data-act="theme" title="Modo oscuro / claro">${document.documentElement.dataset.theme==='dark'?'☀️':'🌙'}</button></div>`;
   return top+tabs;
 }
 function rcTables(){
@@ -1218,7 +1248,7 @@ V.hoy=()=>{
   const wa=c=>{const n=String(c?.tel||'').replace(/\D/g,'');return n?`<a class="btn sm ghost" target="_blank" rel="noopener" href="https://wa.me/${n.length<=10?'54'+n:n}">WhatsApp</a>`:''};
   const days=S.lastBackup?Math.round((new Date(t)-new Date(S.lastBackup))/864e5):null;
   const vacio=!lista.length&&!seg.length&&!cont.length&&!al.sinFecha.length;
-  return `<div class="hello">${sal}, <b>${esc((S.config.socios||{}).a||'Joaquín')}</b>.</div>
+  return `<div class="hello">${sal}, <b>${esc(ME().socio?socN(ME().socio):((S.config.socios||{}).a||'Joaquín'))}</b>.</div>
   <div class="mut" style="margin-bottom:6px">${frase.join(', ')}.</div>
   <div class="qa"><button data-act="nq" data-t="ventarapida"><i>⚡</i>Vendí<small>venta rápida</small></button><button data-act="nq" data-t="cobrar_sel"><i>💵</i>Cobré<small>de una venta</small></button><button data-act="nq" data-t="compra"><i>🛒</i>Compré<small>gasto o muestra</small></button><button data-act="nq" data-t="pagoprov"><i>🏭</i>Pagué<small>a un proveedor</small></button></div>
   <div class="strip"><div><small>Ventas del mes</small><b>${money(ventaMes)}</b></div><div><small>Margen del mes</small><b class="${margMes>=0?'pos':'neg'}">${money(margMes)}</b></div><div><small>Caja del mes</small><b class="${caja>=0?'pos':'neg'}">${signM(caja)}</b></div><div><small>Deuda por préstamos</small><b class="${deuda?'neg':''}">${money(deuda)}</b></div></div>
@@ -1228,6 +1258,16 @@ V.hoy=()=>{
   <div class="card"><h3>Seguir con</h3>${seg.length||cont.length?seg.map(q=>{const c=cli(q.clienteId);return `<div class="act"><div class="tx"><b>N° ${q.numero} · ${esc(c?.nombre||'—')}</b><span class="mut" style="font-size:13px">Enviada hace ${Math.round((new Date(t)-new Date(q.fecha))/864e5)} días · ${money(qTot(q).venta)}</span></div>${wa(c)}<a class="btn sm" href="#/cotizaciones/${q.id}">Ver</a></div>`}).join('')+cont.map(c=>`<div class="act"><div class="tx"><b>${esc(c.nombre)}</b><span class="mut" style="font-size:13px">Contactar${c.proximoContacto<t?' (atrasado)':' hoy'}</span></div>${wa(c)}<a class="btn sm" href="#/clientes/${c.id}">Ver</a></div>`).join(''):'<div class="mut">Nadie para seguir hoy.</div>'}</div></div>`}`;
 };
 
+
+V.actividad=()=>{
+  const L=(S.log||[]).slice().reverse().filter(x=>!ui.alog||x.u===ui.alog).slice(0,ui.alim||150);
+  const col=c=>TRK_N[c]||c,dia=t=>new Date(t).toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long'});
+  let last='';
+  const rows=L.map(x=>{const dd=dia(x.t),h=dd!==last?`<div class="mut" style="margin:14px 0 4px;font-weight:700;text-transform:capitalize">${dd}</div>`:'';last=dd;
+    return h+`<div class="act"><span class="badge ${x.u==='pablo'?'b-enviada':'b-aceptada'}">${esc(socN(x.u)||x.u)}</span><div class="tx"><b>${x.a} · ${col(x.c)}</b><span class="mut" style="font-size:13px">${esc(x.d||'')}</span></div><span class="mut" style="font-size:12px;white-space:nowrap">${new Date(x.t).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})}</span></div>`}).join('');
+  return `<div class="hd"><div><h1>Actividad</h1><div class="sub">Qué cargó, cambió o borró cada socio</div></div><select id="alog"><option value="">Todos</option>${['joaco','pablo'].map(k=>`<option value="${k}"${ui.alog===k?' selected':''}>${esc(socN(k))}</option>`).join('')}</select></div>
+  <div class="card">${rows||'<div class="empty">Todavía no hay actividad registrada. Desde ahora se anota cada cambio con el usuario que lo hizo.</div>'}</div>`;
+};
 /* ---- hoja "+" ---- */
 function pickSheet(titulo,items){
   const d=$('#dlg');d.className='sheet';
@@ -1245,6 +1285,7 @@ function collapseAdv(d,keys,txt){
 {const o=compraGasto;compraGasto=function(){o();collapseAdv($('#dlg'),['medio','provn','asume','pg','arch'],'Más opciones (medio, quién pagó/asume, comprobante)')}}
 {const o=A.pagoprov;A.pagoprov=function(el){o(el);collapseAdv($('#dlg'),['proveedor_nuevo','pagadoPor','asume','echeq_nro','echeq_fecha'],'Más opciones (proveedor nuevo, quién pagó/asume, datos del eCheq)')}}
 Object.assign(A,{
+  logout(){if(confirm('¿Cerrar sesión?')){try{localStorage.removeItem('huella_user');localStorage.removeItem('huella_clave')}catch(e){}location.reload()}},
   nuevo(){const d=$('#dlg');d.className='sheet';
     d.innerHTML=`<form class="dform"><div class="grab"></div><h3>¿Qué pasó?</h3><div class="big">
      <button type="button" data-act="nq" data-t="ventarapida"><i>⚡</i>Vendí<small>venta rápida</small></button>
@@ -1277,7 +1318,7 @@ function render(){
   if(syncProvs())save();
   const raw=location.hash.replace(/^#\/?/,'')||'hoy';
   const [path,query]=raw.split('?');const [sec,arg]=path.split('/');
-  const nav=['hoy','dashboard','clientes','cotizaciones','productos','conciliacion','proveedores','prestamos','socios','agenda','config'].includes(sec)?sec:'hoy';
+  const nav=['hoy','dashboard','clientes','cotizaciones','productos','conciliacion','proveedores','prestamos','socios','agenda','config','actividad'].includes(sec)?sec:'hoy';
   const nAl=alertas().n;paintNav(nav,nAl);{const dl=$('#dl-prod');if(dl)dl.innerHTML=S.productos.map(p=>`<option value="${esc(prodLabel(p))}">`).join('')}
   const m=$('#main');
   if(sec==='clientes'&&arg)m.innerHTML=V.cliente(arg);
@@ -1347,43 +1388,46 @@ SYNC=(()=>{
   let on=false,timer=null,busy=false,pill;
   const persist=()=>{try{localStorage.setItem(KS,JSON.stringify(st))}catch(e){}};
   const show=(t,c)=>{if(!pill){pill=document.createElement('div');pill.className='syncpill';pill.style.cssText='position:fixed;left:10px;bottom:10px;z-index:50;font:600 11px system-ui;padding:5px 10px;border-radius:99px;background:#fff;border:1px solid #d8d4c8;color:#1F231F;box-shadow:0 1px 4px #0002';document.body.appendChild(pill)}pill.textContent=t;pill.style.color=c||'#1F231F'};
-  const api=async(method,body)=>{const r=await fetch('/api/data',{method,headers:{'Content-Type':'application/json','x-clave':localStorage.getItem(KC)||''},body:body?JSON.stringify(body):undefined});let j={};try{j=await r.json()}catch(e){}return{status:r.status,j}};
-  function ask(setup){return new Promise(res=>{
-    const d=document.createElement('dialog');d.style.cssText='border:0;border-radius:14px;padding:24px;max-width:340px;width:90%';
-    d.innerHTML=`<form method="dialog" style="display:grid;gap:10px"><h3 style="margin:0">${setup?'Elegí una clave para tu CRM':'Ingresá la clave'}</h3><div style="font-size:13px;color:#666">${setup?'Mínimo 6 caracteres. Con esta clave entrás desde la compu y el celu.':'Es la clave de tu CRM Huella.'}</div><input type="password" id="clv" autocomplete="${setup?'new-password':'current-password'}" style="padding:10px;border:1px solid #ccc;border-radius:8px;font-size:16px"><div id="cer" style="color:#b25c3a;font-size:13px;min-height:16px"></div><button class="btn" style="padding:10px;border-radius:8px;border:0;background:#3F4A34;color:#fff;font-weight:700">Entrar</button></form>`;
+  const api=async(method,body)=>{const r=await fetch('/api/data',{method,headers:{'Content-Type':'application/json','x-clave':localStorage.getItem(KC)||'','x-user':localStorage.getItem('huella_user')||''},body:body?JSON.stringify(body):undefined});let j={};try{j=await r.json()}catch(e){}return{status:r.status,j}};
+  function ask(setup,msg){return new Promise(res=>{
+    document.body.classList.add('locked');
+    const d=document.createElement('dialog');d.className='loginb';d.style.cssText='border:0;border-radius:18px;padding:26px;max-width:360px;width:92%';
+    d.innerHTML=`<form method="dialog" style="display:grid;gap:12px"><div style="text-align:center"><div style="font:700 26px Georgia,serif">huella</div><div class="mut" style="font-size:13px">CRM</div></div><h3 style="margin:0">${setup?'Elegí una clave para tu CRM':'Ingresá con tu usuario'}</h3>${setup?'':'<label class="f"><span>Usuario</span><input id="usr" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>'}<label class="f"><span>${setup?'Clave (mínimo 6 caracteres)':'Contraseña'}</span><input type="password" id="clv" autocomplete="${setup?'new-password':'current-password'}" required></label><div id="cer" style="color:#9b2f27;font-size:13px;min-height:16px">${msg||''}</div><button class="btn cobre">Entrar</button></form>`;
     document.body.appendChild(d);d.showModal();d.addEventListener('cancel',e=>e.preventDefault());
-    d.querySelector('form').onsubmit=async e=>{e.preventDefault();const v=d.querySelector('#clv').value;
+    d.querySelector('form').onsubmit=async e=>{e.preventDefault();const v=d.querySelector('#clv').value,u=setup?'':d.querySelector('#usr').value.trim().toLowerCase();
       if(setup){const r=await fetch('/api/data',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({setup:true,clave:v})});const j=await r.json().catch(()=>({}));if(!r.ok){d.querySelector('#cer').textContent=j.error==='clave_corta'?'Mínimo 6 caracteres':'No se pudo guardar la clave';return}}
-      localStorage.setItem(KC,v);const r=await api('GET');if(r.status===401){d.querySelector('#cer').textContent='Clave incorrecta';return}d.close();d.remove();res(r)}})}
+      localStorage.setItem(KC,v);if(u)localStorage.setItem('huella_user',u);else localStorage.removeItem('huella_user');
+      const r=await api('GET');if(r.status===401){localStorage.removeItem(KC);localStorage.removeItem('huella_user');d.querySelector('#cer').textContent='Usuario o contraseña incorrectos';return}d.close();d.remove();res(r)}})}
   async function push(force){
     if(busy)return;busy=true;show('☁ Guardando…');
     try{const r=await api('PUT',{data:S,baseRev:st.rev,force:!!force});
       if(r.status===200){st.rev=r.j.rev;st.dirty=false;persist();show('☁ Sincronizado')}
-      else if(r.status===409){if(confirm('Hay cambios hechos desde otro dispositivo.\n\nAceptar = quedarme con los de ESTE dispositivo (pisa los otros).\nCancelar = traer los de la nube.')){busy=false;return push(true)}else{const g=await api('GET');if(g.j.data){S=g.j.data;st.rev=g.j.rev;st.dirty=false;persist();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}render();show('☁ Sincronizado')}}}
-      else if(r.status===401){localStorage.removeItem(KC);show('☁ Falta la clave','#b25c3a')}
+      else if(r.status===409){if(confirm('Hay cambios hechos desde otro dispositivo.\n\nAceptar = quedarme con los de ESTE dispositivo (pisa los otros).\nCancelar = traer los de la nube.')){busy=false;return push(true)}else{const g=await api('GET');if(g.j.data){S=g.j.data;SNAP=snapOf();st.rev=g.j.rev;st.dirty=false;persist();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}render();show('☁ Sincronizado')}}}
+      else if(r.status===401){localStorage.removeItem(KC);show('☁ Volvé a ingresar','#b25c3a');setTimeout(()=>location.reload(),600)}
       else show('⚠ Sin sincronizar','#b25c3a')
     }catch(e){show('⚠ Sin conexión','#b25c3a')}busy=false}
   async function pull(){
     if(!on||busy)return;
     try{const r=await api('GET');if(r.status!==200)return;
-      if(r.j.data&&r.j.rev!==st.rev&&!st.dirty){S=r.j.data;st.rev=r.j.rev;persist();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}render();show('☁ Sincronizado')}}catch(e){}}
+      if(r.j.data&&r.j.rev!==st.rev&&!st.dirty){S=r.j.data;SNAP=snapOf();st.rev=r.j.rev;persist();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}render();show('☁ Sincronizado')}}catch(e){}}
   return{
     mark(){if(!on)return;st.dirty=true;persist();show('☁ Guardando…');clearTimeout(timer);timer=setTimeout(()=>push(false),700)},
     async init(){
       try{
+        document.body.classList.add('locked');
         let r=await api('GET');
-        if(r.status===503||r.status===404){show('Solo este dispositivo','#888');return}   // sin base de datos
+        if(r.status===503||r.status===404){document.body.classList.remove('locked');show('Solo este dispositivo','#888');return}   // sin base de datos
         if(r.j.setup)r=await ask(true);else if(r.status===401)r=await ask(false);
         if(r.status!==200)return;
-        on=true;
+        document.body.classList.remove('locked');on=true;render();
         if(!r.j.data){st.rev=0;await push(true)}                                         // primera vez: sube lo local
         else if(r.j.rev!==st.rev){
           if(st.dirty&&!confirm('Este dispositivo tiene cambios sin subir y la nube tiene otros.\n\nAceptar = usar los de la NUBE.\nCancelar = subir los de ESTE dispositivo.')){st.rev=r.j.rev;await push(true)}
-          else{S=r.j.data;st.rev=r.j.rev;st.dirty=false;persist();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}render();show('☁ Sincronizado')}}
+          else{S=r.j.data;SNAP=snapOf();st.rev=r.j.rev;st.dirty=false;persist();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}render();show('☁ Sincronizado')}}
         else{if(st.dirty)await push(false);else show('☁ Sincronizado')}
         document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
         setInterval(pull,30000);
-      }catch(e){show('Solo este dispositivo','#888')}}}
+      }catch(e){if(localStorage.getItem('huella_user'))document.body.classList.remove('locked');show('Sin conexión','#888')}}}
 })();
 SYNC.init();
 if(alertas().n)setTimeout(()=>toast('🔔 Tenés '+alertas().n+' cobro(s)/pago(s) vencidos o para hoy'),700);
