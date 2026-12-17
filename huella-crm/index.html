@@ -696,6 +696,23 @@ function socCalc(){
   SOCIOS.forEach(k=>{const q=r[k];q.rein=q.gastos+q.apo-q.cobros-q.pers-q.dev;q.pend=q.gan-q.ret;q.total=q.rein+q.pend});
   return r;
 }
+
+function socLedger(k){
+  const r=socCalc(),rows=[],q=r[k],nm=socN(k);
+  const add=(f,sec,c,haber,debe)=>rows.push({f:f||'',sec,c,haber:haber||0,debe:debe||0});
+  let sv=0;
+  r.ventas.forEach(x=>{const g=k==='joaco'?x.gj:x.gp;sv+=g;add(x.q.fecha,'Ganancias','Ganancia cobrada · venta N° '+x.q.numero+' '+(cli(x.q.clienteId)?.nombre||''),g>=0?g:0,g<0?-g:0)});
+  const aj=q.gan-sv;if(Math.abs(aj)>0.5)add('','Ganancias','Gastos generales / asumidos / cargos',aj>=0?aj:0,aj<0?-aj:0);
+  S.movimientos.forEach(m=>{const s=m.pagadoPor||'';
+    if(m.tipo==='egreso'){if(m.categoria==='personal'){if(!s&&(m.paraSocio||'joaco')===k)add(m.fecha,'Reintegros','Gasto personal pagado por la empresa · '+m.concepto,0,m.monto)}else if(s===k)add(m.fecha,'Reintegros','Gasto pagado de su bolsillo · '+m.concepto,m.monto,0)}
+    else if(m.tipo==='ingreso'&&s===k)add(m.fecha,'Reintegros','Cobro que entró en su cuenta · '+m.concepto,0,netoMov(m))});
+  (S.socMovs||[]).forEach(x=>{
+    if(x.socio===k){if(x.tipo==='devolucion')add(x.fecha,'Reintegros','Devolución de gastos'+(x.nota?' · '+x.nota:''),0,x.monto);else if(x.tipo==='aporte')add(x.fecha,'Reintegros','Aporte / plata que puso'+(x.nota?' · '+x.nota:''),x.monto,0);else if(x.tipo==='retiro')add(x.fecha,'Ganancias','Retiro de ganancias'+(x.nota?' · '+x.nota:''),0,x.monto)}
+    if(x.pagaSocio&&x.pagaSocio!==x.socio&&x.pagaSocio===k)add(x.fecha,'Reintegros','Puso la plata para '+lbl(SOC_TIPOS,x.tipo).split(' (')[0].toLowerCase()+' de '+socN(x.socio)+(x.nota?' · '+x.nota:''),x.monto,0)});
+  rows.sort((a,b)=>(a.sec===b.sec?0:a.sec==='Reintegros'?-1:1)||(a.f||'9999').localeCompare(b.f||'9999'));
+  let sal=0;rows.forEach(x=>{sal+=x.haber-x.debe;x.saldo=sal});
+  return {nm,rows,total:sal,q};
+}
 const signM=n=>(n<-0.5?'−':'')+money(Math.abs(n));
 V.socios=()=>{
   const r=socCalc(),c=SOC();
@@ -704,7 +721,7 @@ V.socios=()=>{
    <table style="width:100%;font-size:13px"><tr><td>Gastos que pagó de su bolsillo</td><td class="r">${money(q.gastos)}</td></tr>${q.apo?`<tr><td>Aportes / plata que puso</td><td class="r">${money(q.apo)}</td></tr>`:''}${q.cobros?`<tr><td>Cobros que entraron en su cuenta</td><td class="r">−${money(q.cobros)}</td></tr>`:''}${q.pers?`<tr><td>Gastos personales pagados por la empresa</td><td class="r">−${money(q.pers)}</td></tr>`:''}${q.dev?`<tr><td>Ya devuelto</td><td class="r">−${money(q.dev)}</td></tr>`:''}<tr><td><b>${q.rein>=0?'La empresa le debe':'Él le debe a la empresa'}</b></td><td class="r"><b>${money(Math.abs(q.rein))}</b></td></tr></table>
    <div class="mut" style="font-size:12px;margin-top:10px">Ganancias</div>
    <table style="width:100%;font-size:13px"><tr><td>Le corresponde (de ventas cobradas)</td><td class="r">${signM(q.gan)}</td></tr>${q.ret?`<tr><td>Ya retirado</td><td class="r">−${money(q.ret)}</td></tr>`:''}<tr><td><b>Ganancia pendiente de retirar</b></td><td class="r"><b>${signM(q.pend)}</b></td></tr></table>
-   <hr style="border:0;border-top:1px solid #e7e5dc;margin:10px 0"><div class="row" style="justify-content:space-between"><b>Total a favor de ${esc(socN(k))}</b><b class="${q.total<0?'neg':'pos'}" style="font-size:18px">${signM(q.total)}</b></div></div>`};
+   <hr style="border:0;border-top:1px solid #e7e5dc;margin:10px 0"><div class="row" style="justify-content:space-between"><b>Total a favor de ${esc(socN(k))}</b><b class="${q.total<0?'neg':'pos'}" style="font-size:18px">${signM(q.total)}</b><div class="row" style="margin-top:10px"><button class="btn sm ghost" data-act="exportsoc" data-k="${k}">⬇ Exportar cuenta con Huella (Excel)</button></div></div>`};
   const mv=[...S.movimientos].sort((a,b)=>b.fecha.localeCompare(a.fecha)).slice(0,40);
   const sm=(S.socMovs||[]).slice().sort((a,b)=>b.fecha.localeCompare(a.fecha));
   return `<div class="hd"><div><h1>Socios</h1><div class="sub">${esc(c.a)} y ${esc(c.b)} · reintegros y reparto de ganancias</div></div><div class="row"><button class="btn cobre" data-act="newsocmov">+ Devolución / retiro</button><a class="btn ghost" href="#/config">Configurar reparto</a></div></div>
@@ -836,6 +853,12 @@ const A={
   /* conciliación */
   newmov(){openForm({title:'Nuevo movimiento',fields:movFields(),values:{tipo:'ingreso',fecha:today(),medio:'transferencia',pagoTipo:'total'},setup:movSetup(null,true),onSave:v=>saveMovForm(v)})},
   editmov(el){const m=S.movimientos.find(x=>x.id===el.dataset.id);openForm({title:'Editar movimiento',fields:movFields(),values:m,setup:movSetup(null,false),onSave:v=>{MOV_EXTRA.forEach(k=>delete v[k]);return saveMov(v,m.id)}})},
+  exportsoc(el){const L=socLedger(el.dataset.k),n=x=>(Math.round(x*100)/100).toFixed(2).replace('.',','),q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+    const head=['Fecha','Sección','Concepto','Haber (la empresa le debe)','Debe (le debe a la empresa)','Saldo acumulado a favor'];
+    const out=[['Cuenta de '+L.nm+' con Huella · generado '+fmtD(today())],[],head,...L.rows.map(x=>[fmtD(x.f),x.sec,x.c,n(x.haber),n(x.debe),n(x.saldo)])];
+    const sec=t=>L.rows.filter(x=>x.sec===t).reduce((a,x)=>a+x.haber-x.debe,0);
+    out.push([],['','','Subtotal reintegros',n(sec('Reintegros'))],['','','Subtotal ganancias (pendiente)',n(sec('Ganancias'))],['','','TOTAL A FAVOR DE '+L.nm.toUpperCase(),n(L.total)]);
+    download('Cuenta_'+L.nm.replace(/\s+/g,'_')+'_Huella_'+today()+'.csv','\ufeff'+out.map(r=>r.map(q).join(';')).join('\r\n'),'text/csv;charset=utf-8')},
   delmov(el){if(confirm('¿Eliminar el movimiento?')){S.movimientos=S.movimientos.filter(x=>x.id!==el.dataset.id);save();render()}},
   toggleconc(el){const m=S.movimientos.find(x=>x.id===el.dataset.id);m.conciliado=el.checked;save();render()},
   cobrar(el){const q=S.cotizaciones.find(x=>x.id===el.dataset.id),t=qTot(q),pend=Math.max(0,t.venta-cobrado(q.id)),sena=cobrado(q.id)===0?Math.round(t.venta*.5):pend;
