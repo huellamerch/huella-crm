@@ -270,9 +270,10 @@ function qTot(q){
   const costoI=its.reduce((a,i)=>a+i.cant*i.costo,0);
   const costo=costoI+((its.length?+q.envioCosto:0)||0);
   const cargos=cargosQ(q.id);
-  const margen=venta-costo-cargos;
+  const extra=(q.gastos||[]).reduce((a,g)=>a+(+g.monto||0),0);
+  const margen=venta-costo-cargos-extra;
   const real=S.movimientos.filter(m=>m.cotizacionId===q.id&&m.tipo==='egreso').reduce((a,m)=>a+m.monto,0);
-  return{venta,costo,cargos,margen,mpct:venta?margen/venta*100:0,markup:costo?margen/costo*100:0,real,sel:its.length};
+  return{venta,costo,cargos,extra,margen,mpct:venta?margen/venta*100:0,markup:costo?margen/costo*100:0,real,sel:its.length};
 }
 const isPend=m=>m.medio==='echeq'&&m.chequeEstado==='pendiente';
 const netoMov=m=>m.tipo==='ingreso'?m.monto-(+m.cargo||0):m.monto;
@@ -421,13 +422,17 @@ function itemsHtml(){
   const alt=draft.modo==='alternativas';
   return `<div class="itl">${draft.items.map((it,i)=>`<table class="items"><tr data-i="${i}"><td class="c-prod"><input data-f="prodq" autocomplete="off" placeholder="🔎 Buscar producto o proveedor…" value="${esc(prodTxt(it))}">${escHint(it)?`<div class="mut" data-esc style="font-size:12px;margin-top:3px">${escHint(it)}</div>`:''}</td><td class="c-del"><button class="btn sm ghost" data-act="delitem" title="Quitar ítem">×</button></td><td class="c-name"><input data-f="nombre" value="${esc(it.nombre)}" placeholder="Nombre en la cotización"><textarea data-f="desc" rows="2" placeholder="Descripción (opcional)" style="margin-top:6px">${esc(it.desc)}</textarea></td><td data-l="Cantidad"><input type="number" data-f="cant" min="0" step="1" value="${it.cant}"></td><td data-l="Costo u."><input type="number" data-f="costo" min="0" step="any" value="${it.costo}"></td><td data-l="Precio u."><input type="number" data-f="precio" min="0" step="any" value="${it.precio}"></td><td class="r sub" data-l="Subtotal"></td><td class="r mg" data-l="Margen"></td>${alt?`<td class="c-el"><label><input type="checkbox" data-f="elegido"${it.elegido?' checked':''}> Opción elegida por el cliente</label></td>`:''}</tr></table>`).join('')||`<div class="empty">Agregá un producto con el botón de abajo.</div>`}</div>`;
 }
+function gxHtml(){
+  const g=draft.gastos||[],tot=g.reduce((a,x)=>a+(+x.monto||0),0);
+  return `<h3>Gastos adicionales</h3><div class="mut" style="margin-bottom:8px">Gastos de esta venta que se restan de la ganancia (flete, diseño, comisión, etc.). No uses esto para pagos ya cargados en Plata con esta cotización: esos ya cuentan.</div>${g.map((x,i)=>`<div class="row" style="flex-wrap:nowrap;margin-bottom:6px" data-gi="${i}"><input data-g="concepto" value="${esc(x.concepto)}" placeholder="Concepto" style="flex:2;min-width:0"><input data-g="monto" type="number" min="0" step="any" value="${x.monto||''}" placeholder="$" style="flex:1;min-width:0"><button class="btn sm ghost" type="button" data-act="delgx" title="Quitar">×</button></div>`).join('')}<div class="row" style="margin-top:6px"><button class="btn ghost" type="button" data-act="addgx">+ Agregar gasto</button><span style="flex:1"></span>${g.length?`<b>${money(tot)}</b>`:''}</div>`;
+}
 function totHtml(){
   const t=qTot(draft),c=cobrado(draft.id);
   const alt=draft.modo==='alternativas';
   return `${alt&&!t.sel?'<div class="t" style="color:#f0c27b">Elegí la opción que acepta el cliente para ver el margen.</div>':''}
-  <div class="t"><span>Venta</span><b>${money(t.venta)}</b></div><div class="t"><span>Costo${(+draft.envioCosto)?' (incl. envío)':''}</span><span>${money(t.costo)}</span></div>${t.cargos?`<div class="t"><span>Cargos de cobro (tarjeta/MP)</span><span>${money(t.cargos)}</span></div>`:''}<hr>
+  <div class="t"><span>Venta</span><b>${money(t.venta)}</b></div><div class="t"><span>Costo${(+draft.envioCosto)?' (incl. envío)':''}</span><span>${money(t.costo)}</span></div>${t.cargos?`<div class="t"><span>Cargos de cobro (tarjeta/MP)</span><span>${money(t.cargos)}</span></div>`:''}${t.extra?`<div class="t"><span>Gastos adicionales</span><span>${money(t.extra)}</span></div>`:''}<hr>
   <div class="t big"><span>Margen</span><span>${money(t.margen)}</span></div><div class="t"><span>Margen sobre venta</span><b>${pct(t.mpct)}</b></div><div class="t"><span>Markup sobre costo</span><b>${pct(t.markup)}</b></div>
-  ${t.real?`<hr><div class="t"><span>Costos reales cargados</span><span>${money(t.real)}</span></div><div class="t"><span>Margen real</span><b>${money(t.venta-t.real-t.cargos)}</b></div>`:''}
+  ${t.real?`<hr><div class="t"><span>Costos reales cargados</span><span>${money(t.real)}</span></div><div class="t"><span>Margen real</span><b>${money(t.venta-t.real-t.cargos-t.extra)}</b></div>`:''}
   ${c?`<hr><div class="t"><span>Cobrado</span><span>${money(c)}</span></div><div class="t"><span>Saldo</span><b>${money(Math.max(0,t.venta-c))}</b></div>`:''}`;
 }
 function updTot(){
@@ -459,7 +464,7 @@ V.cotizacion=(id,query)=>{
    <div class="card"><h3>Ítems</h3><div id="itemsbox">${itemsHtml()}</div>
     <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="additem">+ Agregar ítem</button><span style="flex:1"></span><span class="mut">Aplicar markup a todos:</span><input id="mk" type="number" value="${S.config.markup}" style="width:80px"><span class="mut">%</span><button class="btn ghost" data-act="applymk">Aplicar</button></div></div>
    <div class="card"><h3>Condiciones (salen en el PDF)</h3><textarea data-q="condiciones" rows="4">${esc(draft.condiciones)}</textarea><label class="f" style="margin-top:10px"><span>Notas internas (no salen en el PDF)</span><textarea data-q="notas" rows="2">${esc(draft.notas)}</textarea></label></div>
-  </div><div class="grid" style="align-content:start"><div class="totbox" id="totbox"></div>
+  </div><div class="grid" style="align-content:start"><div class="totbox" id="totbox"></div><div class="card" id="gxcard">${gxHtml()}</div>
   ${draft._new?'':`<div class="card" id="factcard">${factHtml()}</div>`}${draft.estado==='aceptada'&&!draft._new?`<div class="card"><h3>Cobros</h3><div class="mut" style="margin-bottom:8px">Seña 50%: ${money(qTot(draft).venta*.5)} · Saldo según lo cobrado.</div><button class="btn" data-act="cobrar" data-id="${draft.id}">Registrar cobro</button></div>`:''}${draft._new?'':agCardQ(draft)}</div></div>`;
 };
 
@@ -684,7 +689,7 @@ const SOC_TIPOS=[['devolucion','Devolución de gastos (se le devolvió plata que
 function socCalc(){
   const c=SOC(),z=()=>({gastos:0,cobros:0,pers:0,dev:0,apo:0,ret:0,gan:0,rein:0,pend:0,total:0}),r={joaco:z(),pablo:z(),G:0,ventas:[]};
   S.cotizaciones.filter(q=>['aceptada','cerrada'].includes(q.estado)).forEach(q=>{const t=qTot(q);if(!(t.venta>0))return;
-    const cost=Math.max(t.real,t.costo),cj=cargosAs(q.id,'joaco'),cp=cargosAs(q.id,'pablo'),base=t.venta-cost-(t.cargos-cj-cp),frac=Math.min(1,cobrado(q.id)/t.venta),real=base*frac,v=q.vendedor||'joaco',pj=+((c.repJ||{})[v]);
+    const cost=Math.max(t.real,t.costo),cj=cargosAs(q.id,'joaco'),cp=cargosAs(q.id,'pablo'),base=t.venta-cost-t.extra-(t.cargos-cj-cp),frac=Math.min(1,cobrado(q.id)/t.venta),real=base*frac,v=q.vendedor||'joaco',pj=+((c.repJ||{})[v]);
     const gj=real*(isNaN(pj)?50:pj)/100-cj,gp=real-real*(isNaN(pj)?50:pj)/100-cp;r.joaco.gan+=gj;r.pablo.gan+=gp;r.ventas.push({q,v,base,real,gj,gp,frac})});
   S.movimientos.forEach(m=>{if(m.tipo==='egreso'&&!m.cotizacionId){if(m.asume&&r[m.asume]&&!['personal','prestamo','reintegro','retiro','aporte'].includes(m.categoria))r[m.asume].gan-=m.monto;else if(['negocio','muestra','otro','interes'].includes(m.categoria))r.G+=m.monto}});
   S.movimientos.forEach(m=>{if(m.tipo==='ingreso'&&!m.cotizacionId&&+m.cargo&&m.cargoAsume&&r[m.cargoAsume])r[m.cargoAsume].gan-=+m.cargo});
@@ -812,6 +817,8 @@ const A={
   hecho(el){const c=cli(el.dataset.id);openForm({title:'Registrar seguimiento · '+c.nombre,fields:[{k:'t',label:'¿Qué hablaron?',type:'textarea',full:true},{k:'prox',label:'Próximo contacto',type:'date'},{k:'estado',label:'Estado',type:'select',options:CL_ESTADOS}],values:{estado:c.estado,prox:addDays(today(),3)},onSave(v){if(v.t.trim())c.historial.push({f:today(),t:v.t.trim()});c.proximoContacto=v.prox;c.estado=v.estado;save();render()}})},
   /* cotizaciones */
   additem(){draft.items.push({...blankItem(),cant:70});$('#itemsbox').innerHTML=itemsHtml();updTot()},
+  addgx(){(draft.gastos=draft.gastos||[]).push({id:uid(),concepto:'',monto:0});$('#gxcard').innerHTML=gxHtml();updTot()},
+  delgx(el){draft.gastos.splice(+el.closest('[data-gi]').dataset.gi,1);$('#gxcard').innerHTML=gxHtml();updTot()},
   delitem(el){draft.items.splice(+el.closest('tr').dataset.i,1);$('#itemsbox').innerHTML=itemsHtml();updTot()},
   applymk(){const m=parseFloat($('#mk').value)||0;draft.items.forEach(i=>{if(i.costo)i.precio=Math.round(i.costo*(1+m/100)/50)*50});$('#itemsbox').innerHTML=itemsHtml();updTot()},
   cerrarq(){const f=cierreFalta(draft);if(f.length){alert('No se puede cerrar: '+f.join(' y ')+'.');return}if(!confirm('¿Cerrar la cotización N° '+draft.numero+'? Está facturada y cobrada.'))return;draft.estado='cerrada';A.saveq()},
@@ -1399,6 +1406,7 @@ document.addEventListener('input',e=>{
   if(t.id==='pq'){ui.pq=t.value;ui.plim=40;$('#plist').innerHTML=prodRows();rcTables();return}
   if(['cc','cm','cp','cn'].includes(t.id)){calc();return}
   if(!draft)return;
+  if(t.dataset.g){const x=draft.gastos[+t.closest('[data-gi]').dataset.gi];if(x){x[t.dataset.g]=t.type==='number'?(parseFloat(t.value)||0):t.value;updTot();const b=$('#gxcard b');if(b)b.textContent=money(draft.gastos.reduce((a,y)=>a+(+y.monto||0),0))}return}
   if(t.dataset.f){
     const i=+t.closest('tr').dataset.i,it=draft.items[i],f=t.dataset.f;
     if(f==='prodq'){const pp=prodByLabel(t.value);if(pp){it.productoId=pp.id;it.nombre=pp.nombre;it.costo=costoProd(pp,it.cant);it.precio=sugerido({...pp,costo:it.costo});it.autoc=!!pp.escalas;it.autop=true;$('#itemsbox').innerHTML=itemsHtml();updTot()}else if(!t.value&&it.productoId){it.productoId='';it.autoc=it.autop=false}return}
