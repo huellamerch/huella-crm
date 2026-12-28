@@ -555,7 +555,7 @@ async function guardarAdjunto(f,kind){let d;try{d=await leerArchivo(f)}catch(e){
 function ventaRapida(){
   const d=$('#dlg'),r2=n=>Math.round(n*100)/100;let n=0;
   const blk=()=>{n++;return `<div class="vrb" style="border:1px solid #e7e5dc;border-radius:10px;padding:8px;margin-bottom:8px"><div class="fgrid">
-    <label class="f full"><span>Artículo ${n}${n>1?' <a class="lk" data-vrdel style="color:#9b2f27;cursor:pointer;float:right">quitar ×</a>':''}</span><input class="pq" autocomplete="off" placeholder="🔎 Buscar producto o proveedor (o escribí abajo)"><input class="p" type="hidden"></label>
+    <label class="f full"><span>Artículo ${n}${n>1?' <a class="lk" data-vrdel style="color:#9b2f27;cursor:pointer;float:right">quitar ×</a>':''}</span><input class="vpq" autocomplete="off" placeholder="🔎 Buscar producto o proveedor (o escribí abajo)"><input class="p" type="hidden"></label>
     <label class="f full"><span>Nombre</span><input class="n" placeholder="ej: Mate calabaza grabado"></label>
     <label class="f"><span>Cant.</span><input class="c" type="number" min="0" step="any" value="1"></label>
     <label class="f"><span>Precio unitario</span><input class="v" type="number" min="0" step="any"></label>
@@ -585,7 +585,7 @@ function ventaRapida(){
   d.querySelector('#vradd').onclick=()=>{box.insertAdjacentHTML('beforeend',blk());upd()};
   box.addEventListener('click',e=>{if(e.target.dataset.vrdel!==undefined){e.target.closest('.vrb').remove();upd()}});
   box.addEventListener('input',e=>{const t=e.target,b=t.closest('.vrb');if(!b)return;const q=k=>b.querySelector(k);
-    if(t.classList.contains('pq')){const p=prodByLabel(t.value);if(p){q('.p').value=p.id;q('.n').value=p.nombre;if(!(+q('.c').value))q('.c').value=1;q('.k').value=costoProd(p,q('.c').value);q('.v').value=sugerido({...p,costo:+q('.k').value});b.dataset.auto='1'}else if(!t.value){q('.p').value='';delete b.dataset.auto}}
+    if(t.classList.contains('vpq')){const p=prodByLabel(t.value);if(p){q('.p').value=p.id;q('.n').value=p.nombre;if(!(+q('.c').value))q('.c').value=1;q('.k').value=costoProd(p,q('.c').value);q('.v').value=sugerido({...p,costo:+q('.k').value});b.dataset.auto='1'}else if(!t.value){q('.p').value='';delete b.dataset.auto}}
     else if(t.classList.contains('c')&&b.dataset.auto){const p=S.productos.find(x=>x.id===q('.p').value);if(p&&p.escalas){q('.k').value=costoProd(p,t.value);q('.v').value=sugerido({...p,costo:+q('.k').value})}}
     else if(t.classList.contains('k')||t.classList.contains('v'))delete b.dataset.auto});
   d.querySelector('form').addEventListener('input',upd);d.querySelector('form').addEventListener('change',upd);
@@ -1486,7 +1486,7 @@ if(alertas().n)setTimeout(()=>toast('🔔 Tenés '+alertas().n+' cobro(s)/pago(s
 /* --- buscador de productos propio --- */
 (function(){
   let box=null,cur=null,sel=-1,list=[];
-  const isP=el=>el&&el.tagName==='INPUT'&&(el.dataset.f==='prodq'||el.classList.contains('pq'));
+  const isP=el=>el&&el.tagName==='INPUT'&&(el.dataset.f==='prodq'||el.classList.contains('vpq'));
   const close=()=>{if(box){box.remove();box=null}cur=null;sel=-1};
   const pr=p=>{if(p.escalas&&p.escalas.length){const v=p.escalas.map(e=>e[1]);return 'desde '+money(Math.min(...v))}return money(p.costo)};
   function open(el){
