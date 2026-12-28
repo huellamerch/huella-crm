@@ -169,7 +169,7 @@ details.more{margin:10px 0;border:1px dashed var(--line);border-radius:12px;padd
 .itl td.r{text-align:left;font-weight:600;padding-bottom:9px}
 .itl .empty{padding:18px;text-align:center}
 @media(max-width:700px){.itl table.items tr{grid-template-columns:repeat(3,minmax(0,1fr))}.itl .c-prod{grid-column:1/3}.itl .c-del{grid-column:3}.itl .c-name,.itl .c-el{grid-column:1/4}}
-#pdd{position:absolute;z-index:200;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.35);max-height:340px;overflow:auto;padding:4px}
+#pdd{position:fixed;z-index:200;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.35);max-height:340px;overflow:auto;padding:4px}
 #pdd div{padding:9px 11px;border-radius:8px;cursor:pointer;line-height:1.3}
 #pdd div:hover,#pdd div.on{background:rgba(178,92,58,.18)}
 #pdd small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
@@ -1492,8 +1492,9 @@ if(alertas().n)setTimeout(()=>toast('🔔 Tenés '+alertas().n+' cobro(s)/pago(s
   function open(el){
     cur=el;const toks=norm(el.value||'').split(' ').filter(Boolean);
     list=S.productos.filter(p=>toks.every(t=>norm([p.nombre,p.proveedor,p.categoria,p.sku].join(' ')).includes(t))).slice(0,30);
-    if(!box){box=document.createElement('div');box.id='pdd';document.body.appendChild(box)}
-    const r=el.getBoundingClientRect();box.style.left=Math.max(8,Math.min(r.left+scrollX,innerWidth-Math.min(460,innerWidth-16)-8+scrollX))+'px';box.style.top=(r.bottom+scrollY+4)+'px';box.style.width=Math.min(460,innerWidth-16)+'px';
+    if(!box){box=document.createElement('div');box.id='pdd'}
+    const host=el.closest('dialog')||document.body;if(box.parentNode!==host)host.appendChild(box);
+    const r=el.getBoundingClientRect();box.style.left=Math.max(8,Math.min(r.left,innerWidth-Math.min(460,innerWidth-16)-8))+'px';box.style.top=(r.bottom+4)+'px';box.style.width=Math.min(460,innerWidth-16)+'px';
     box.innerHTML=list.length?list.map((p,i)=>`<div data-i="${i}" class="${i===sel?'on':''}"><b>${esc(p.nombre)}</b><small>${[p.proveedor,p.categoria].filter(Boolean).map(esc).concat('costo '+pr(p)).join(' · ')}</small></div>`).join(''):'<div class="mut">Sin resultados</div>';
   }
   function pick(i){const p=list[i];if(!p||!cur)return;const el=cur;el.value=prodLabel(p);close();el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}
